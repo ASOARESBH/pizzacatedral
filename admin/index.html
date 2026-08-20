@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>ERP Pizza Catedral</title>
+  <link rel="stylesheet" href="../assets/css/admin.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <section id="login-view" class="auth-page">
+    <div class="auth-card">
+      <div class="brand-mark">PC</div>
+      <p class="eyebrow">ERP OPERACIONAL</p>
+      <h1>Pizza Catedral</h1>
+      <p class="muted">Entre para acompanhar pedidos, produção, entregas e resultados.</p>
+      <form id="login-form" class="stack-form">
+        <label>E-mail<input name="email" type="email" value="admin@pizzacatedral.com.br" required autocomplete="username"></label>
+        <label>Senha<input name="password" type="password" value="admin123" required autocomplete="current-password"></label>
+        <button class="button primary" type="submit">Acessar painel</button>
+      </form>
+      <p id="login-error" class="form-error"></p>
+    </div>
+  </section>
+
+  <div id="app-view" class="app-layout hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><div class="brand-mark small">PC</div><div><strong>Pizza Catedral</strong><small>ERP Delivery</small></div></div>
+      <nav id="main-nav" aria-label="Navegação principal">
+        <button data-page="dashboard" class="nav-item active">Visão geral</button>
+        <button data-page="orders" class="nav-item">Pedidos</button>
+        <button data-page="kitchen" class="nav-item">Cozinha</button>
+        <button data-page="dispatch" class="nav-item">Expedição</button>
+        <button data-page="products" class="nav-item">Produtos</button>
+        <button data-page="categories" class="nav-item">Categorias</button>
+        <button data-page="addons" class="nav-item">Adicionais e bordas</button>
+        <button data-page="combos" class="nav-item">Combos</button>
+        <button data-page="delivery-areas" class="nav-item">Áreas de delivery</button>
+        <button data-page="drivers" class="nav-item">Entregadores</button>
+        <button data-page="customers" class="nav-item">Clientes e CRM</button>
+        <button data-page="ingredients" class="nav-item">Estoque e ficha</button>
+        <button data-page="coupons" class="nav-item">Cupons</button>
+        <button data-page="loyalty" class="nav-item">Fidelidade</button>
+        <button data-page="marketing" class="nav-item">Marketing</button>
+        <button data-page="finance" class="nav-item">Financeiro</button>
+        <button data-page="reports" class="nav-item">Relatórios</button>
+        <button data-page="audit" class="nav-item">Auditoria</button>
+        <button data-page="integrations" class="nav-item">Integrações</button>
+      </nav>
+      <div class="sidebar-footer"><span id="user-role"></span><button id="logout-button" class="text-button">Sair com segurança</button></div>
+    </aside>
+    <main class="main-content">
+      <header class="topbar"><div><p class="eyebrow">OPERAÇÃO</p><h2 id="page-title">Visão geral</h2></div><div class="topbar-actions"><span id="system-status" class="status-pill online">Sistema online</span><a href="../" target="_blank" class="button ghost">Ver loja</a></div></header>
+      <div id="page-content"></div>
+    </main>
+  </div>
+  <script src="../assets/js/admin.js"></script>
+</body>
+</html>

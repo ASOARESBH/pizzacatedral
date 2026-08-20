@@ -1,0 +1,19 @@
+Options -Indexes
+RewriteEngine On
+
+# API REST versionada: /api/v1/products -> /api/v1/index.php?route=products
+RewriteRule ^api/v1/?$ api/v1/index.php [QSA,L]
+RewriteRule ^api/v1/(.*)$ api/v1/index.php?route=$1 [QSA,L]
+
+# Nunca expor credenciais, banco, logs ou código interno.
+<FilesMatch "^(\.env|.*\.sqlite|.*\.log)$">
+  Require all denied
+</FilesMatch>
+RewriteRule ^(src|database|storage)/ - [F,L]
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+</IfModule>

@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+storage/*.sqlite
+storage/*.sqlite-shm
+storage/*.sqlite-wal
+storage/logs/*.log
+storage/backups/*
+!storage/logs/.gitkeep
+!storage/backups/.gitkeep
+.DS_Store
+.idea/
+.vscode/

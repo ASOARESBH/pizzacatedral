@@ -1,0 +1,217 @@
+openapi: 3.0.3
+info:
+  title: Pizza Catedral ERP API
+  version: 1.0.0
+  description: API REST segura entre o site comercial e o ERP operacional.
+servers:
+  - url: https://pizzacatedral.com.br/api/v1
+    description: Produção
+  - url: http://localhost:8080/api/v1
+    description: Desenvolvimento local
+security:
+  - ApiKeyAuth: []
+  - BearerAuth: []
+tags:
+  - name: Catalog
+  - name: Orders
+  - name: Customers
+  - name: Delivery
+  - name: Coupons
+paths:
+  /health:
+    get:
+      security: []
+      tags: [Catalog]
+      summary: Verifica disponibilidade da API
+      responses:
+        '200': {description: API disponível}
+  /menu:
+    get:
+      tags: [Catalog]
+      summary: Retorna o catálogo oficial para o site
+      responses:
+        '200':
+          description: Produtos com tamanhos e preços oficiais
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SuccessEnvelope'}
+  /products:
+    get:
+      tags: [Catalog]
+      summary: Lista produtos disponíveis
+      parameters:
+        - {$ref: '#/components/parameters/ApiKey'}
+      responses:
+        '200': {description: Lista de produtos}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /categories:
+    get:
+      tags: [Catalog]
+      summary: Lista categorias ativas
+      responses: {'200': {description: Categorias}}
+  /addons:
+    get:
+      tags: [Catalog]
+      summary: Lista adicionais, bordas e extras
+      responses: {'200': {description: Adicionais}}
+  /combos:
+    get:
+      tags: [Catalog]
+      summary: Lista combos válidos
+      responses: {'200': {description: Combos}}
+  /delivery-areas:
+    get:
+      tags: [Delivery]
+      summary: Lista áreas e taxas de entrega
+      responses: {'200': {description: Áreas de entrega}}
+  /delivery:
+    post:
+      tags: [Delivery]
+      summary: Verifica área, taxa, mínimo e prazo estimado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subtotal]
+              properties:
+                cep: {type: string, example: '30100-000'}
+                neighborhood: {type: string, example: Centro}
+                subtotal: {type: number, format: float, example: 75.0}
+      responses:
+        '200': {description: Área atendida}
+        '422': {description: Fora da área ou abaixo do mínimo}
+  /customers:
+    post:
+      tags: [Customers]
+      summary: Cria ou atualiza cliente por telefone/e-mail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerInput'}
+      responses:
+        '201': {description: Cliente criado ou atualizado}
+  /customers/{id}:
+    get:
+      tags: [Customers]
+      summary: Consulta cliente e endereços
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      responses: {'200': {description: Cliente}}
+  /customers/{id}/loyalty:
+    get:
+      tags: [Customers]
+      summary: Consulta saldo de fidelidade
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      responses: {'200': {description: Conta de fidelidade}}
+  /orders:
+    get:
+      tags: [Orders]
+      summary: Lista pedidos com filtro de status
+      parameters:
+        - {name: status, in: query, schema: {type: string}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1}}
+      responses: {'200': {description: Pedidos}}
+    post:
+      tags: [Orders]
+      summary: Cria pedido com validação de catálogo e idempotência
+      parameters:
+        - {name: Idempotency-Key, in: header, required: false, schema: {type: string, maxLength: 120}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderInput'}
+      responses:
+        '201': {description: Pedido criado}
+        '200': {description: Pedido já existente para a chave idempotente}
+        '422': {description: Dados inválidos ou produto indisponível}
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Consulta pedido, cliente, itens e entrega
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      responses: {'200': {description: Pedido}}
+  /orders/{id}/status:
+    post:
+      tags: [Orders]
+      summary: Avança status operacional do pedido
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [received, confirmed, preparing, ready, out_for_delivery, delivered, cancelled]}
+      responses: {'200': {description: Status atualizado}}
+  /orders/{id}/cancel:
+    post:
+      tags: [Orders]
+      summary: Cancela pedido
+      parameters: [{name: id, in: path, required: true, schema: {type: integer}}]
+      responses: {'200': {description: Pedido cancelado}}
+  /coupons/validate:
+    post:
+      tags: [Coupons]
+      summary: Valida cupom sem expor segredo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, subtotal]
+              properties:
+                code: {type: string}
+                subtotal: {type: number, format: float}
+      responses: {'200': {description: Cupom válido}, '422': {description: Cupom inválido}}
+components:
+  securitySchemes:
+    ApiKeyAuth: {type: apiKey, in: header, name: X-API-Key}
+    BearerAuth: {type: http, scheme: bearer}
+  parameters:
+    ApiKey: {name: X-API-Key, in: header, required: true, schema: {type: string}}
+  schemas:
+    SuccessEnvelope:
+      type: object
+      required: [success, data, request_id]
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        request_id: {type: string}
+    CustomerInput:
+      type: object
+      required: [name, phone]
+      properties:
+        name: {type: string, maxLength: 180}
+        phone: {type: string, maxLength: 30}
+        whatsapp: {type: string}
+        email: {type: string, format: email}
+        cpf: {type: string}
+        address: {type: object}
+    OrderInput:
+      type: object
+      required: [items, payment_method]
+      properties:
+        external_order_id: {type: string, maxLength: 120}
+        idempotency_key: {type: string, maxLength: 120}
+        customer_id: {type: integer}
+        customer: {$ref: '#/components/schemas/CustomerInput'}
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [product_id, size_id, quantity]
+            properties:
+              product_id: {type: integer}
+              size_id: {type: integer}
+              quantity: {type: integer, minimum: 1, maximum: 99}
+              addons: {type: array}
+        payment_method: {type: string, enum: [pix, card, cash, payment_link, other]}
+        delivery_address: {type: object}
+        coupon_code: {type: string}
+        source: {type: string}
+        utm: {type: object}

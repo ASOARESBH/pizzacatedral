@@ -1,135 +1,39 @@
-let cart = [];
-const cartModal = document.getElementById('cart-modal');
-const cartItemsContainer = document.getElementById('cart-items');
-const cartTotalElement = document.getElementById('cart-total');
-const cartCountElement = document.getElementById('cart-count');
-
-// Lógica de seleção de sabores (limite de 2)
-const flavorCheckboxes = document.querySelectorAll('input[name="flavor"]');
-flavorCheckboxes.forEach(checkbox => {
-    checkbox.addEventListener('change', () => {
-        const selected = document.querySelectorAll('input[name="flavor"]:checked');
-        if (selected.length > 2) {
-            checkbox.checked = false;
-            alert("Você pode escolher no máximo 2 sabores!");
-        }
-    });
-});
-
-function addToCart(name, price) {
-    const item = cart.find(i => i.name === name);
-    if (item) {
-        item.quantity++;
-    } else {
-        cart.push({ name, price, quantity: 1 });
-    }
-    updateCart();
-    showCartBriefly();
-}
-
-function addPizzaWithSize(baseName, selectId) {
-    const select = document.getElementById(selectId);
-    const size = select.value;
-    const price = parseFloat(select.options[select.selectedIndex].getAttribute('data-price'));
-    const fullName = `${baseName} (${size})`;
-
-    addToCart(fullName, price);
-}
-
-function addCustomPizza() {
-    const selected = document.querySelectorAll('input[name="flavor"]:checked');
-    if (selected.length === 0) {
-        alert("Escolha pelo menos 1 sabor!");
-        return;
-    }
-
-    const select = document.getElementById('size-custom');
-    const size = select.value;
-    const price = parseFloat(select.options[select.selectedIndex].getAttribute('data-price'));
-
-    let flavors = [];
-    selected.forEach(s => flavors.push(s.value));
-
-    const name = flavors.length === 1
-        ? `Pizza ${flavors[0]} (${size})`
-        : `Pizza Meia ${flavors[0]} / Meia ${flavors[1]} (${size})`;
-
-    addToCart(name, price);
-
-    // Limpar seleção
-    selected.forEach(s => s.checked = false);
-}
-
-function updateCart() {
-    cartItemsContainer.innerHTML = '';
-    let total = 0;
-    let count = 0;
-
-    cart.forEach(item => {
-        const itemTotal = item.price * item.quantity;
-        total += itemTotal;
-        count += item.quantity;
-
-        const div = document.createElement('div');
-        div.className = 'cart-item';
-        div.innerHTML = `
-            <div style="flex:1">
-                <strong>${item.name}</strong><br>
-                <small>${item.quantity}x R$ ${item.price.toFixed(2)}</small>
-            </div>
-            <div style="display:flex; align-items:center; gap:10px;">
-                <span>R$ ${itemTotal.toFixed(2)}</span>
-                <button onclick="removeFromCart('${item.name}')" style="color:#e63946; border:none; background:none; cursor:pointer; font-size:1.2rem;">&times;</button>
-            </div>
-        `;
-        cartItemsContainer.appendChild(div);
-    });
-
-    cartTotalElement.innerText = `Total: R$ ${total.toFixed(2)}`;
-    cartCountElement.innerText = count;
-}
-
-function removeFromCart(name) {
-    cart = cart.filter(item => item.name !== name);
-    updateCart();
-}
-
-function toggleCart() {
-    cartModal.style.display = cartModal.style.display === 'block' ? 'none' : 'block';
-}
-
-function showCartBriefly() {
-    cartCountElement.style.transform = "scale(1.5)";
-    setTimeout(() => {
-        cartCountElement.style.transform = "scale(1)";
-    }, 300);
-}
-
-window.onclick = function(event) {
-    if (event.target == cartModal) {
-        cartModal.style.display = "none";
-    }
-}
-
-function checkout() {
-    if (cart.length === 0) {
-        alert("Seu carrinho está vazio!");
-        return;
-    }
-
-    let message = "🍕 *NOVO PEDIDO - PIZZA CATEDRAL*\n\n";
-    let total = 0;
-
-    cart.forEach(item => {
-        message += `• *${item.quantity}x ${item.name}*\n   R$ ${(item.price * item.quantity).toFixed(2)}\n`;
-        total += item.price * item.quantity;
-    });
-
-    message += `\n💰 *TOTAL: R$ ${total.toFixed(2)}*`;
-    message += `\n\n📍 *Endereço de Entrega:* \n(Digite seu endereço aqui)`;
-
-    const encodedMessage = encodeURIComponent(message);
-    const whatsappUrl = `https://wa.me/5531999999999?text=${encodedMessage}`;
-
-    window.open(whatsappUrl, '_blank');
-}
+(() => {
+  const API = window.PIZZA_API_BASE_URL || '/api/v1/index.php?route=';
+  const SITE_TOKEN = window.PIZZA_SITE_TOKEN || '';
+  const state = { products: [], cart: [], filter: 'all', deliveryFee: 0 };
+  const $ = selector => document.querySelector(selector);
+  const $$ = selector => [...document.querySelectorAll(selector)];
+  const log = (event, context = {}) => { const entry={at:new Date().toISOString(),module:'storefront',event,context}; console.debug('[Pizza Catedral]',event,context); const history=JSON.parse(localStorage.getItem('pizza_storefront_debug')||'[]'); history.push(entry); localStorage.setItem('pizza_storefront_debug',JSON.stringify(history.slice(-80))); };
+  const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#039;','"':'&quot;' }[char]));
+  const money = value => Number(value || 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  const fallbackProducts = [
+    {id:1,name:'Calabresa Especial',slug:'calabresa-especial',description:'Mussarela, calabresa fatiada e cebola.',image_url:'assets/images/pizza_1.jpg',featured:1,category_name:'Pizzas',sizes:[{id:101,name:'P',price:35},{id:102,name:'M',price:45},{id:103,name:'G',price:55}]},
+    {id:2,name:'Marguerita Divina',slug:'marguerita-divina',description:'Mussarela, tomate fresco, manjericão e parmesão.',image_url:'assets/images/pizza_2.jpg',featured:1,category_name:'Pizzas',sizes:[{id:201,name:'P',price:32},{id:202,name:'M',price:42},{id:203,name:'G',price:52}]},
+    {id:3,name:'Portuguesa',slug:'portuguesa',description:'Presunto, ovos, cebola e ervilha.',image_url:'assets/images/pizza_3.jpg',featured:0,category_name:'Pizzas',sizes:[{id:301,name:'P',price:38},{id:302,name:'M',price:48},{id:303,name:'G',price:58}]},
+    {id:4,name:'Frango com Catupiry',slug:'frango-com-catupiry',description:'Frango desfiado com Catupiry original.',image_url:'assets/images/pizza_4.jpg',featured:0,category_name:'Pizzas',sizes:[{id:401,name:'P',price:36},{id:402,name:'M',price:46},{id:403,name:'G',price:56}]},
+    {id:5,name:'Bacon Especial',slug:'bacon-especial',description:'Mussarela, bacon crocante e milho.',image_url:'assets/images/pizza_1.jpg',featured:0,category_name:'Pizzas',sizes:[{id:501,name:'P',price:37},{id:502,name:'M',price:47},{id:503,name:'G',price:57}]},
+    {id:6,name:'Coca-Cola 2L',slug:'coca-cola-2l',description:'Gelada.',image_url:'',featured:0,category_name:'Bebidas',sizes:[{id:601,name:'Único',price:12}]},
+    {id:7,name:'Guaraná 2L',slug:'guarana-2l',description:'Gelada.',image_url:'',featured:0,category_name:'Bebidas',sizes:[{id:701,name:'Único',price:10}]},
+    {id:8,name:'Pizza Chocolate',slug:'pizza-chocolate',description:'Chocolate com morango.',image_url:'',featured:0,category_name:'Sobremesas',sizes:[{id:801,name:'Único',price:35}]}
+  ];
+  async function api(route, options = {}) { const headers={...(options.headers||{})}; if(options.body)headers['Content-Type']='application/json'; if(SITE_TOKEN)headers['X-Site-Token']=SITE_TOKEN; const response=await fetch(`${API}${encodeURIComponent(route)}`,{...options,headers}); const body=await response.json().catch(()=>({})); if(!response.ok||body.success===false)throw new Error(body.error?.message||`Falha HTTP ${response.status}`); return body.data; }
+  async function loadCatalog(){ try { const data=await api('products'); state.products=data; log('catalog_loaded',{count:data.length,source:'api'}); } catch(error) { state.products=fallbackProducts; log('catalog_fallback',{message:error.message}); } renderProducts(); renderFlavors(); }
+  function categoryKey(product){ return (product.category_name||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
+  function renderProducts(){ const grid=$('#product-grid'); const visible=state.products.filter(product=>state.filter==='all'||categoryKey(product)===state.filter); if(!visible.length){grid.innerHTML='<div class="loading-card">Nenhum item disponível nesta categoria.</div>';return;} grid.innerHTML=visible.map((product,index)=>{const size=product.sizes?.[product.sizes.length-1]||{id:0,name:'Único',price:0};const image=product.image_url||'assets/images/pizza_2.jpg';return`<article class="product-card ${product.featured?'featured':''}"><div class="product-image"><img src="${esc(image)}" alt="${esc(product.name)}" loading="lazy">${product.featured?'<span class="product-badge">MAIS PEDIDA</span>':''}</div><div class="product-info"><div class="product-category">${esc(product.category_name||'Pizza')}</div><h3>${esc(product.name)}</h3><p>${esc(product.description||'Preparado com carinho e ingredientes selecionados.')}</p><div class="product-buy"><label><span>Tamanho</span><select data-size-for="${product.id}">${(product.sizes||[size]).map(s=>`<option value="${s.id}" data-price="${s.price}">${esc(s.name)} · ${money(s.price)}</option>`).join('')}</select></label><button class="add-button" data-add-product="${product.id}">Adicionar <span>+</span></button></div></div></article>`;}).join(''); $$('[data-add-product]').forEach(button=>button.addEventListener('click',()=>addProduct(Number(button.dataset.addProduct)))); }
+  function renderFlavors(){ const flavors=state.products.filter(product=>categoryKey(product)==='pizzas');$('#flavor-grid').innerHTML=flavors.map(product=>`<label class="flavor-option"><input type="checkbox" value="${product.id}" data-flavor><span>${esc(product.name.replace(' Especial',''))}</span></label>`).join(''); $$('[data-flavor]').forEach(input=>input.addEventListener('change',updateFlavorCounter)); const reference=flavors[0];$('#custom-size').innerHTML=(reference?.sizes||[]).map(size=>`<option value="${size.id}" data-price="${size.price}">${esc(size.name)} · ${money(size.price)}</option>`).join(''); }
+  function updateFlavorCounter(){const count=$$('[data-flavor]:checked').length;$('#flavor-counter').textContent=`${count}/2`;if(count>2){event.target.checked=false;$('#flavor-counter').textContent='2/2';}}
+  function addProduct(productId){const product=state.products.find(item=>Number(item.id)===productId);if(!product)return;const select=$(`[data-size-for="${productId}"]`);const sizeId=Number(select?.value||product.sizes?.[0]?.id||0);const size=(product.sizes||[]).find(item=>Number(item.id)===sizeId)||product.sizes?.[0];upsertCart({key:`${productId}:${sizeId}`,product_id:productId,size_id:sizeId,name:product.name,size_name:size?.name||'',price:Number(size?.price||0),quantity:1});log('cart_add',{product_id:productId,size_id:sizeId});openCartBrief();}
+  function addCustom(){const selected=$$('[data-flavor]:checked');if(!selected.length||selected.length>2){alert('Escolha um ou dois sabores.');return;}const ids=selected.map(input=>Number(input.value));const products=ids.map(id=>state.products.find(item=>Number(item.id)===id)).filter(Boolean);const sizeId=Number($('#custom-size').value);const reference=products[0]?.sizes||[];const size=reference.find(item=>Number(item.id)===sizeId)||reference[reference.length-1]||{price:0,name:'G'};upsertCart({key:`custom:${ids.sort().join('-')}:${sizeId}`,product_id:ids[0],size_id:sizeId,name:products.map(product=>product.name).join(' / '),size_name:size.name,price:Number(size.price||0),quantity:1,custom_flavors:ids});selected.forEach(input=>input.checked=false);updateFlavorCounter();openCartBrief();log('custom_pizza_add',{flavors:ids,size_id:sizeId});}
+  function upsertCart(item){const current=state.cart.find(row=>row.key===item.key);if(current)current.quantity+=item.quantity;else state.cart.push(item);renderCart();}
+  function renderCart(){const count=state.cart.reduce((sum,item)=>sum+item.quantity,0);const subtotal=state.cart.reduce((sum,item)=>sum+item.price*item.quantity,0);$('#cart-count').textContent=count;$('#cart-subtotal').textContent=money(subtotal);$('#cart-delivery').textContent=state.deliveryFee?money(state.deliveryFee):'A calcular';$('#cart-total').textContent=money(subtotal+state.deliveryFee);const container=$('#cart-items');container.innerHTML=state.cart.length?state.cart.map(item=>`<div class="cart-item"><div><strong>${esc(item.name)}</strong><small>${esc(item.size_name)} · ${money(item.price)}</small><div class="quantity"><button data-minus="${esc(item.key)}">−</button><b>${item.quantity}</b><button data-plus="${esc(item.key)}">+</button></div></div><strong>${money(item.price*item.quantity)}</strong></div>`).join(''):'<div class="cart-empty"><span>✦</span><p>Sua sacola está vazia.</p><small>Escolha um sabor e comece seu pedido.</small></div>'; $$('[data-minus]').forEach(button=>button.addEventListener('click',()=>changeQuantity(button.dataset.minus,-1)));$$('[data-plus]').forEach(button=>button.addEventListener('click',()=>changeQuantity(button.dataset.plus,1)));$('#checkout-form').classList.toggle('hidden',!state.cart.length);}
+  function changeQuantity(key,delta){const item=state.cart.find(row=>row.key===key);if(!item)return;item.quantity+=delta;if(item.quantity<=0)state.cart=state.cart.filter(row=>row.key!==key);renderCart();}
+  function openCart(){document.body.classList.add('cart-open');$('#cart-panel').setAttribute('aria-hidden','false');$('#cart-trigger').setAttribute('aria-expanded','true');}
+  function closeCart(){document.body.classList.remove('cart-open');$('#cart-panel').setAttribute('aria-hidden','true');$('#cart-trigger').setAttribute('aria-expanded','false');}
+  function openCartBrief(){renderCart();openCart();}
+  async function checkDelivery(event){event.preventDefault();const form=new FormData(event.currentTarget);const subtotal=state.cart.reduce((sum,item)=>sum+item.price*item.quantity,0);try{const result=await api('delivery',{method:'POST',body:JSON.stringify({cep:form.get('cep'),neighborhood:form.get('neighborhood'),subtotal})});state.deliveryFee=Number(result.area.delivery_fee||0);renderCart();$('#delivery-result').textContent=`Atendemos você! Taxa ${money(state.deliveryFee)} · ${result.area.estimated_min}-${result.area.estimated_max} min.`;$('#delivery-result').className='success-text';log('delivery_check_success',{area:result.area.name});}catch(error){$('#delivery-result').textContent='Não conseguimos validar agora. Confirme o endereço na finalização.';$('#delivery-result').className='error-text';log('delivery_check_error',{message:error.message});}}
+  async function checkout(event){event.preventDefault();if(!state.cart.length)return;const form=new FormData(event.currentTarget);const subtotal=state.cart.reduce((sum,item)=>sum+item.price*item.quantity,0);const payload={external_order_id:`site-${Date.now()}`,idempotency_key:`site-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,customer:{name:form.get('name'),phone:form.get('phone')},items:state.cart.map(item=>({product_id:item.product_id,size_id:item.size_id,quantity:item.quantity,addons:[]})),payment_method:form.get('payment_method'),delivery_fee:state.deliveryFee,delivery_address:{street:form.get('street'),neighborhood:form.get('checkout_neighborhood')},coupon_code:form.get('coupon_code'),source:'site',utm:readUtm()};try{const result=await api('orders',{method:'POST',headers:{'Idempotency-Key':payload.idempotency_key},body:JSON.stringify(payload)});alert(`Pedido #${result.id} recebido! A loja já começou a cuidar dele.`);state.cart=[];state.deliveryFee=0;renderCart();closeCart();event.currentTarget.reset();log('order_submitted',{order_id:result.id});}catch(error){log('order_api_error',{message:error.message});sendWhatsApp(payload);}}
+  function sendWhatsApp(payload){const lines=payload.items.map(item=>`${item.quantity}x ${item.product_id?'item do cardápio':''}`).join('\n');const message=`*NOVO PEDIDO - PIZZA CATEDRAL*\n\n${lines}\n\nCliente: ${payload.customer.name}\nTelefone: ${payload.customer.phone}\nEndereço: ${payload.delivery_address.street}, ${payload.delivery_address.neighborhood}\nPagamento: ${payload.payment_method}`;window.open(`https://wa.me/5531999999999?text=${encodeURIComponent(message)}`,'_blank');alert('A integração automática está sendo configurada. Abrimos o WhatsApp para você concluir o pedido.');}
+  function readUtm(){const params=new URLSearchParams(location.search);return{source:params.get('utm_source')||'',medium:params.get('utm_medium')||'',campaign:params.get('utm_campaign')||'',term:params.get('utm_term')||'',content:params.get('utm_content')||''};}
+  $$('.filter').forEach(button=>button.addEventListener('click',()=>{$$('.filter').forEach(item=>item.classList.remove('active'));button.classList.add('active');state.filter=button.dataset.filter;renderProducts();}));$('#cart-trigger').addEventListener('click',openCart);$('#cart-close').addEventListener('click',closeCart);$('#overlay').addEventListener('click',closeCart);$('#custom-add').addEventListener('click',addCustom);$('#delivery-form').addEventListener('submit',checkDelivery);$('#checkout-form').addEventListener('submit',checkout);document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCart();});loadCatalog();renderCart();
+})();

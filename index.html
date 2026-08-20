@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pizza Catedral - Sabor Divino!</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+
+    <header>
+        <div class="logo">
+            <img src="assets/images/logo.jpg" alt="Pizza Catedral Logo">
+        </div>
+        <div class="header-actions">
+            <a href="https://www.ifood.com.br" target="_blank" class="ifood-btn">
+                <i class="fas fa-motorcycle"></i> Pedir IFOOD
+            </a>
+            <div class="cart-icon" onclick="toggleCart()">
+                <i class="fas fa-shopping-cart"></i>
+                <span id="cart-count">0</span>
+            </div>
+        </div>
+    </header>
+
+    <section class="hero">
+        <h1>Pizza Catedral</h1>
+        <p>O Sabor Divino que você merece, agora na sua casa.</p>
+        <a href="#menu" class="btn-primary btn-vibrate">Fazer Pedido</a>
+    </section>
+
+    <main class="container" id="menu">
+
+        <!-- Seção: As Mais Pedidas -->
+        <h2 class="section-title">As Mais Pedidas</h2>
+        <div class="pizza-grid">
+            <!-- Pizza 1 -->
+            <div class="pizza-card">
+                <img src="assets/images/pizza_1.jpg" alt="Calabresa">
+                <div class="pizza-info">
+                    <h3>Calabresa Especial</h3>
+                    <p>Mussarela, calabresa fatiada e cebola.</p>
+                    <div class="size-selection">
+                        <select id="size-calabresa">
+                            <option value="P" data-price="35.00">Pequena - R$ 35,00</option>
+                            <option value="M" data-price="45.00">Média - R$ 45,00</option>
+                            <option value="G" data-price="55.00" selected>Grande - R$ 55,00</option>
+                        </select>
+                    </div>
+                    <button class="add-to-cart-btn" onclick="addPizzaWithSize('Calabresa Especial', 'size-calabresa')">Adicionar</button>
+                </div>
+            </div>
+            <!-- Pizza 2 - DESTAQUE -->
+            <div class="pizza-card featured-pizza">
+                <div class="badge">MAIS PEDIDA ⭐</div>
+                <img src="assets/images/pizza_2.jpg" alt="Marguerita">
+                <div class="pizza-info">
+                    <h3>Marguerita Divina</h3>
+                    <p>Mussarela, tomate fresco, manjericão e parmesão.</p>
+                    <div class="size-selection">
+                        <select id="size-marguerita">
+                            <option value="P" data-price="32.00">Pequena - R$ 32,00</option>
+                            <option value="M" data-price="42.00">Média - R$ 42,00</option>
+                            <option value="G" data-price="52.00" selected>Grande - R$ 52,00</option>
+                        </select>
+                    </div>
+                    <button class="add-to-cart-btn btn-vibrate" onclick="addPizzaWithSize('Marguerita Divina', 'size-marguerita')">EU QUERO ESSA!</button>
+                </div>
+            </div>
+            <!-- Pizza 3 -->
+            <div class="pizza-card">
+                <img src="assets/images/pizza_3.jpg" alt="Portuguesa">
+                <div class="pizza-info">
+                    <h3>Portuguesa</h3>
+                    <p>Presunto, ovos, cebola e ervilha.</p>
+                    <div class="size-selection">
+                        <select id="size-portuguesa">
+                            <option value="P" data-price="38.00">Pequena - R$ 38,00</option>
+                            <option value="M" data-price="48.00">Média - R$ 48,00</option>
+                            <option value="G" data-price="58.00" selected>Grande - R$ 58,00</option>
+                        </select>
+                    </div>
+                    <button class="add-to-cart-btn" onclick="addPizzaWithSize('Portuguesa', 'size-portuguesa')">Adicionar</button>
+                </div>
+            </div>
+            <!-- Pizza 4 -->
+            <div class="pizza-card">
+                <img src="assets/images/pizza_4.jpg" alt="Frango">
+                <div class="pizza-info">
+                    <h3>Frango c/ Catupiry</h3>
+                    <p>Frango desfiado com Catupiry original.</p>
+                    <div class="size-selection">
+                        <select id="size-frango">
+                            <option value="P" data-price="36.00">Pequena - R$ 36,00</option>
+                            <option value="M" data-price="46.00">Média - R$ 46,00</option>
+                            <option value="G" data-price="56.00" selected>Grande - R$ 56,00</option>
+                        </select>
+                    </div>
+                    <button class="add-to-cart-btn" onclick="addPizzaWithSize('Frango c/ Catupiry', 'size-frango')">Adicionar</button>
+                </div>
+            </div>
+            <!-- Pizza 5 -->
+            <div class="pizza-card">
+                <img src="assets/images/pizza_1.jpg" alt="Bacon">
+                <div class="pizza-info">
+                    <h3>Bacon Especial</h3>
+                    <p>Mussarela, bacon crocante e milho.</p>
+                    <div class="size-selection">
+                        <select id="size-bacon">
+                            <option value="P" data-price="37.00">Pequena - R$ 37,00</option>
+                            <option value="M" data-price="47.00">Média - R$ 47,00</option>
+                            <option value="G" data-price="57.00" selected>Grande - R$ 57,00</option>
+                        </select>
+                    </div>
+                    <button class="add-to-cart-btn" onclick="addPizzaWithSize('Bacon Especial', 'size-bacon')">Adicionar</button>
+                </div>
+            </div>
+        </div>
+
+        <div style="text-align: center; margin-top: 2rem;">
+            <a href="#full-menu" class="btn-secondary">Ver Todas as Pizzas</a>
+        </div>
+
+        <!-- Seção: Monte sua Pizza (2 Colunas) -->
+        <h2 class="section-title" style="margin-top: 4rem;">Monte sua Pizza</h2>
+        <div class="custom-pizza-box">
+            <p class="instruction">Escolha até 2 sabores para sua pizza (Meio a Meio):</p>
+            <div class="item-grid-columns">
+                <div class="item-column">
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Calabresa"><span>Calabresa</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Marguerita"><span>Marguerita</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Frango c/ Catupiry"><span>Frango c/ Catupiry</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Portuguesa"><span>Portuguesa</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Quatro Queijos"><span>Quatro Queijos</span></label>
+                </div>
+                <div class="item-column">
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Bacon"><span>Bacon</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Milho"><span>Milho</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Palmito"><span>Palmito</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Lombo"><span>Lombo</span></label>
+                    <label class="flavor-item"><input type="checkbox" name="flavor" value="Vegetariana"><span>Vegetariana</span></label>
+                </div>
+            </div>
+            <div class="custom-action" style="margin-top: 2rem;">
+                <div class="size-selection" style="margin-bottom:0; flex:1; margin-right:1rem;">
+                    <select id="size-custom">
+                        <option value="P" data-price="40.00">Pequena - R$ 40,00</option>
+                        <option value="M" data-price="50.00">Média - R$ 50,00</option>
+                        <option value="G" data-price="60.00" selected>Grande - R$ 60,00</option>
+                    </select>
+                </div>
+                <button class="btn-primary" onclick="addCustomPizza()">Adicionar</button>
+            </div>
+        </div>
+
+        <!-- Seção: Bebidas -->
+        <h2 class="section-title" style="margin-top: 4rem;">Bebidas</h2>
+        <div class="item-grid-columns">
+            <div class="item-column">
+                <div class="item-row">
+                    <div class="item-details"><h3>Coca-Cola 2L</h3><p>Gelada</p></div>
+                    <div class="item-price-action"><span class="price">R$ 12,00</span><button class="add-to-cart" onclick="addToCart('Coca-Cola 2L', 12.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Guaraná 2L</h3><p>Gelada</p></div>
+                    <div class="item-price-action"><span class="price">R$ 10,00</span><button class="add-to-cart" onclick="addToCart('Guaraná 2L', 10.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Fanta Laranja 2L</h3><p>Gelada</p></div>
+                    <div class="item-price-action"><span class="price">R$ 10,00</span><button class="add-to-cart" onclick="addToCart('Fanta 2L', 10.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Sprite 2L</h3><p>Gelada</p></div>
+                    <div class="item-price-action"><span class="price">R$ 10,00</span><button class="add-to-cart" onclick="addToCart('Sprite 2L', 10.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Kuat 2L</h3><p>Gelada</p></div>
+                    <div class="item-price-action"><span class="price">R$ 9,00</span><button class="add-to-cart" onclick="addToCart('Kuat 2L', 9.00)">+</button></div>
+                </div>
+            </div>
+            <div class="item-column">
+                <div class="item-row">
+                    <div class="item-details"><h3>Suco Laranja</h3><p>Natural 500ml</p></div>
+                    <div class="item-price-action"><span class="price">R$ 8,00</span><button class="add-to-cart" onclick="addToCart('Suco Laranja', 8.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Suco Uva</h3><p>Integral 500ml</p></div>
+                    <div class="item-price-action"><span class="price">R$ 9,00</span><button class="add-to-cart" onclick="addToCart('Suco Uva', 9.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Água Mineral</h3><p>Sem gás 500ml</p></div>
+                    <div class="item-price-action"><span class="price">R$ 4,00</span><button class="add-to-cart" onclick="addToCart('Água Mineral', 4.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Água c/ Gás</h3><p>500ml</p></div>
+                    <div class="item-price-action"><span class="price">R$ 5,00</span><button class="add-to-cart" onclick="addToCart('Água c/ Gás', 5.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Cerveja Lata</h3><p>Heineken 350ml</p></div>
+                    <div class="item-price-action"><span class="price">R$ 7,00</span><button class="add-to-cart" onclick="addToCart('Cerveja Lata', 7.00)">+</button></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Seção: Sobremesas -->
+        <h2 class="section-title" style="margin-top: 4rem;">Sobremesas</h2>
+        <div class="item-grid-columns">
+            <div class="item-column">
+                <div class="item-row">
+                    <div class="item-details"><h3>Pizza Chocolate</h3><p>Chocolate c/ Morango</p></div>
+                    <div class="item-price-action"><span class="price">R$ 35,00</span><button class="add-to-cart" onclick="addToCart('Pizza Chocolate', 35.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Pizza Romeu e Julieta</h3><p>Queijo c/ Goiabada</p></div>
+                    <div class="item-price-action"><span class="price">R$ 32,00</span><button class="add-to-cart" onclick="addToCart('Pizza Romeu e Julieta', 32.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Pizza Prestígio</h3><p>Chocolate c/ Coco</p></div>
+                    <div class="item-price-action"><span class="price">R$ 34,00</span><button class="add-to-cart" onclick="addToCart('Pizza Prestígio', 34.00)">+</button></div>
+                </div>
+            </div>
+            <div class="item-column">
+                <div class="item-row">
+                    <div class="item-details"><h3>Petit Gâteau</h3><p>Com sorvete</p></div>
+                    <div class="item-price-action"><span class="price">R$ 22,00</span><button class="add-to-cart" onclick="addToCart('Petit Gâteau', 22.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Mousse Chocolate</h3><p>Caseiro</p></div>
+                    <div class="item-price-action"><span class="price">R$ 12,00</span><button class="add-to-cart" onclick="addToCart('Mousse Chocolate', 12.00)">+</button></div>
+                </div>
+                <div class="item-row">
+                    <div class="item-details"><h3>Pudim de Leite</h3><p>Fatia</p></div>
+                    <div class="item-price-action"><span class="price">R$ 10,00</span><button class="add-to-cart" onclick="addToCart('Pudim de Leite', 10.00)">+</button></div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Botão Flutuante WhatsApp -->
+    <a href="https://wa.me/5531999999999" class="whatsapp-float vibrate" target="_blank">
+        <i class="fab fa-whatsapp"></i>
+    </a>
+
+    <!-- Modal do Carrinho -->
+    <div id="cart-modal" class="modal">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <h2>Seu Carrinho</h2>
+                <span onclick="toggleCart()" style="cursor:pointer; font-size:1.5rem;">&times;</span>
+            </div>
+            <div id="cart-items"></div>
+            <div class="cart-total" id="cart-total">Total: R$ 0,00</div>
+            <button class="checkout-btn btn-vibrate" onclick="checkout()">Finalizar Pedido via WhatsApp</button>
+            <button onclick="toggleCart()" style="width:100%; margin-top:10px; padding:10px; border:none; background:#eee; border-radius:10px; cursor:pointer;">Continuar Comprando</button>
+        </div>
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Pizza Catedral BH - Sabor Divino!</p>
+        <p>Belo Horizonte - MG</p>
+    </footer>
+
+    <script src="js/script.js"></script>
+</body>
+</html>

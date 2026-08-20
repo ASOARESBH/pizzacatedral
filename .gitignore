@@ -4,9 +4,9 @@
 storage/*.sqlite
 storage/*.sqlite-shm
 storage/*.sqlite-wal
-storage/logs/*.log
-storage/backups/*
+storage/logs/*
 !storage/logs/.gitkeep
+storage/backups/*
 !storage/backups/.gitkeep
 .DS_Store
 .idea/

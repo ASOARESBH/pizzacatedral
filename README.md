@@ -35,6 +35,7 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 2. Na finalização informa nome, WhatsApp, entrega (bairro, rua, número…) ou retirada, forma de pagamento (Pix, cartão ou dinheiro com troco), cupom e observações.
 3. O servidor recalcula tudo: preço oficial de cada item, taxa do bairro (cadastrada em *Áreas de delivery*), pedido mínimo e cupom. Valores enviados pelo navegador são ignorados.
    **Entrega:** o cliente digita o CEP e o endereço é preenchido sozinho (ViaCEP, com BrasilAPI e AwesomeAPI de reserva). Com o número, a loja mostra a taxa na hora.
+   **Pagamento:** *Pagar agora com Mercado Pago* (recomendado) — Pix com QR Code e copia e cola, ou cartão de crédito/débito no formulário seguro do Mercado Pago (Card Payment Brick), na própria tela — ou *Pagar na entrega* (dinheiro com troco, maquininha ou Pix na entrega). Se o pagamento online falhar, o cliente troca para outra forma ali mesmo.
 4. O pedido entra no painel como **Recebido**, com aviso sonoro. O cliente recebe número e código, acompanha o status na loja e pode mandar o comprovante pelo WhatsApp.
 5. Se a API estiver fora do ar, a loja mostra o cardápio de contingência e envia o pedido direto pelo WhatsApp da loja.
 
@@ -45,6 +46,7 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 | **Cardápio e preços** | Produtos com foto (upload), descrição, tamanhos e preços; pausar/ativar; "preço único por tamanho" para promoções do tipo *qualquer sabor* |
 | **Configurações da loja** | Abrir/fechar a loja, horário, nome, slogan, faixa de promoção, WhatsApp que recebe pedidos, endereço, Instagram, retirada, regra para bairro sem taxa, pedido mínimo |
 | **Pedidos / Cozinha / Expedição** | Detalhe do pedido (itens, endereço, troco, observações), mudança de status, impressão, atribuição de entregador |
+| **Integrações → Mercado Pago** | Access Token, Public Key e assinatura secreta do webhook (segredos mascarados), Pix e/ou cartão, parcelas máximas, validade do Pix, nome na fatura, formas de pagamento na entrega, teste de conexão e URL de notificações para colar no Mercado Pago |
 | **Taxa de entrega** | Por bairro ou **por distância**: ponto de saída da sede (link do Google Maps, coordenadas ou endereço), ida e volta ou só ida, valor do km, taxa mínima, raio máximo, entrega grátis acima de um valor, **níveis de R$/km por quantidade de entregas** (do cliente ou da loja no dia) e simulador. Fallback: distância → bairro → "a confirmar"/recusar |
 | **Áreas de delivery** | Taxa, pedido mínimo e prazo por bairro (ou prefixo de CEP) — também é o fallback do cálculo por distância |
 | Categorias, Cupons, Clientes, Entregadores, Estoque, Relatórios, Auditoria | Módulos do ERP já existentes |
@@ -94,9 +96,11 @@ Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `
 
 ```bash
 ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
-GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
-./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh
+MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
+./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh
 ```
+
+`tests/payments.sh` cobre o Mercado Pago com o servidor rodando em `MP_FAKE=1` (simulação, ignorada em produção): segredos protegidos, Pix + webhook assinado, cartão recusado/aprovado, limite de parcelas, troca para pagamento na entrega e baixa manual.
 
 `tests/delivery.sh` cobre CEP, localização da sede, km ida/volta, níveis, mínimo, raio, checkout e fallbacks; o servidor de teste roda com `GEO_FIXTURES=tests/fixtures/geo.json` (respostas simuladas das APIs, ignorado em produção).
 
@@ -111,6 +115,13 @@ Contrato em [`docs/openapi.yaml`](docs/openapi.yaml). Todas as rotas respondem p
 ## Serviços externos gratuitos (entrega)
 
 Chamados só pelo servidor, com timeout curto e cache em `storage/cache/geo` (30–60 dias): ViaCEP, BrasilAPI e AwesomeAPI (CEP e coordenadas do CEP), Nominatim/OpenStreetMap (coordenadas do endereço com número; uso moderado, com cache) e OSRM público (distância pelas ruas; se falhar, linha reta × fator de estrada). Links curtos do Google Maps são seguidos pelo servidor apenas em domínios do Google. Nenhuma chave de API é necessária.
+
+## Mercado Pago
+
+- Pix e cartão são criados pela API de pagamentos do Mercado Pago (`/v1/payments`) com o **valor do pedido gravado no banco** e chave de idempotência; o cartão é tokenizado no navegador pelo SDK oficial (os dados do cartão nunca passam pelo servidor da loja).
+- Confirmação: webhook `/api/v1/index.php?route=payments/mercadopago` (assinatura `x-signature` validada quando a assinatura secreta está configurada) **e** consulta ativa enquanto o cliente acompanha o pedido — o status é sempre lido da API do Mercado Pago.
+- Status do pagamento no pedido: `pending` (aguardando), `paid` (pago), `failed` (recusado), `on_delivery` (pagar na entrega), `refunded` (estornado), `review` (valor pago diferente do pedido: conferir).
+- Credenciais `TEST-` funcionam em modo teste (sem cobrar); `APP_USR-` em produção. Cada loja usa a sua conta.
 
 ## Segurança
 

@@ -25,6 +25,7 @@ function store_routes(array $segments): never {
     if ($action === 'checkout' && method() === 'POST') store_checkout(request_json());
     if ($action === 'cep' && method() === 'GET') store_cep_route((string)($segments[2] ?? $_GET['cep'] ?? ''));
     if ($action === 'delivery-quote' && method() === 'POST') store_quote_route(request_json());
+    if ($action === 'payment') store_payment_route((string)($segments[2] ?? ''));
     if ($action === 'track' && method() === 'GET') store_track((string)($segments[2] ?? $_GET['code'] ?? ''));
     fail('Rota da loja não encontrada.', 404);
 }
@@ -63,7 +64,7 @@ function store_bootstrap_data(): array {
     }
     $areas = tenant_query('SELECT id,name,neighborhood,cep,delivery_fee,minimum_order,estimated_min,estimated_max FROM delivery_areas WHERE tenant_id=? AND active=1 ORDER BY name');
     foreach ($areas as &$a) { $a['delivery_fee'] = money($a['delivery_fee']); $a['minimum_order'] = money($a['minimum_order']); }
-    return ['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas];
+    return ['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas, 'payments' => store_payment_options($settings)];
 }
 
 function store_normalize(string $value): string {
@@ -153,7 +154,12 @@ function store_checkout(array $data): never {
     $fulfillment = ($data['fulfillment'] ?? 'delivery') === 'pickup' ? 'pickup' : 'delivery';
     if ($fulfillment === 'pickup' && !store_flag($settings, 'pickup_enabled', true)) fail('Retirada no local indisponível.', 422);
     $payment = (string)($data['payment_method'] ?? '');
-    if (!in_array($payment, ['pix', 'card', 'cash'], true)) fail('Escolha a forma de pagamento.', 422, ['field' => 'payment_method']);
+    $payOptions = store_payment_options($settings);
+    if (!payment_method_allowed($payment, $payOptions)) fail('Escolha a forma de pagamento.', 422, ['field' => 'payment_method']);
+    $online = in_array($payment, MP_ONLINE_METHODS, true);
+    $email = strtolower(safe_string($customer['email'] ?? '', 180));
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('E-mail inválido.', 422, ['field' => 'email']);
+    if ($payment === 'mp_pix' && $email === '') fail('Informe seu e-mail para receber o Pix do Mercado Pago.', 422, ['field' => 'email']);
     $changeFor = $payment === 'cash' && isset($data['change_for']) && $data['change_for'] !== '' ? money(str_replace(',', '.', (string)$data['change_for'])) : null;
 
     $pdo = db();
@@ -179,6 +185,7 @@ function store_checkout(array $data): never {
         $area = $quote['area'];
         $deliveryFee = money($quote['fee']);
         $feePending = (bool)$quote['pending'];
+        if ($online && $feePending) fail('Para pagar online precisamos calcular a taxa de entrega do seu endereço. Confira o CEP e o número ou escolha pagar na entrega.', 422, ['field' => 'payment_method']);
         if ($area && $subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422);
         $address['entrega'] = array_filter(['metodo' => $quote['method'], 'km' => $quote['km'], 'km_total' => $quote['km_total'], 'ida_e_volta' => $quote['round_trip'],
             'valor_km' => $quote['price_per_km'], 'nivel' => $quote['level'], 'entregas_nivel' => $quote['level_count'] ?? null, 'rota' => $quote['route'] ?? null,
@@ -220,9 +227,9 @@ function store_checkout(array $data): never {
         $s->execute([tid(), $phone]);
         $customerId = (int)($s->fetchColumn() ?: 0);
         if ($customerId) {
-            $pdo->prepare('UPDATE customers SET name=?, whatsapp=?, updated_at=? WHERE id=? AND tenant_id=?')->execute([$name, $phone, now_utc(), $customerId, tid()]);
+            $pdo->prepare('UPDATE customers SET name=?, whatsapp=?, email=COALESCE(NULLIF(?,\'\'),email), updated_at=? WHERE id=? AND tenant_id=?')->execute([$name, $phone, $email, now_utc(), $customerId, tid()]);
         } else {
-            $pdo->prepare('INSERT INTO customers(tenant_id,name,phone,whatsapp,created_at,updated_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $name, $phone, $phone, now_utc(), now_utc()]);
+            $pdo->prepare('INSERT INTO customers(tenant_id,name,phone,whatsapp,email,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $name, $phone, $phone, $email ?: null, now_utc(), now_utc()]);
             $customerId = (int)$pdo->lastInsertId();
         }
         if ($address) {
@@ -235,11 +242,12 @@ function store_checkout(array $data): never {
         }
         $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor];
         $pdo->prepare('INSERT INTO orders(tenant_id,external_order_id,idempotency_key,customer_id,status,subtotal,discount,delivery_fee,total,payment_method,payment_status,delivery_area_id,delivery_address,notes,source,utm,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([tid(), 'loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, 'pending', $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), 'loja', json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
+            ->execute([tid(), 'loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, $online ? 'pending' : 'on_delivery', $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), 'loja', json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
         $orderId = (int)$pdo->lastInsertId();
         $itemStmt = $pdo->prepare('INSERT INTO order_items(tenant_id,order_id,product_id,size_id,name,quantity,unit_price,line_total,created_at) VALUES(?,?,?,?,?,?,?,?,?)');
         foreach ($items as $it) $itemStmt->execute([tid(), $orderId, $it['product_id'], $it['size_id'], $it['name'], $it['quantity'], $it['unit_price'], $it['line_total'], now_utc()]);
-        $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $orderId, $payment, 'pending', $total, now_utc(), now_utc()]);
+        // Pagamento na entrega fica registrado já; o online é criado no Mercado Pago logo após gravar o pedido.
+        if (!$online) $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $orderId, $payment, 'on_delivery', $total, now_utc(), now_utc()]);
         if ($coupon) {
             $pdo->prepare('UPDATE coupons SET usage_count=usage_count+1, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $coupon['id'], tid()]);
             $pdo->prepare('INSERT INTO coupon_redemptions(tenant_id,coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $coupon['id'], $orderId, $customerId, $couponDiscount, now_utc()]);
@@ -251,7 +259,15 @@ function store_checkout(array $data): never {
     audit('create', 'order', $orderId, [], ['total' => $total, 'source' => 'loja'], 'store');
     enqueue_webhook('order.created', ['order_id' => $orderId, 'status' => 'received']);
     log_debug('store', 'Pedido criado pela loja', ['order_id' => $orderId, 'items' => count($items)]);
+    $pay = ['payment_method' => $payment, 'payment_label' => payment_label($payment), 'payment_status' => $online ? 'pending' : 'on_delivery'];
+    if ($payment === 'mp_pix') {
+        $r = mp_create_pix(mp_order_by_code($code), $settings, $email);
+        $pay = array_merge($pay, $r);
+    } elseif ($payment === 'mp_card') {
+        $pay += ['need_card' => true, 'public_key' => $payOptions['online']['public_key'], 'max_installments' => $payOptions['online']['max_installments']];
+    }
     ok([
+        'payment' => $pay,
         'id' => $orderId, 'code' => $code, 'status' => 'received', 'items' => $items,
         'subtotal' => $subtotal, 'discount' => $discount, 'combo_discount' => $comboDiscount, 'combos' => $combos, 'delivery_fee' => $deliveryFee, 'fee_pending' => $feePending,
         'total' => $total, 'fulfillment' => $fulfillment,
@@ -262,14 +278,14 @@ function store_checkout(array $data): never {
 function store_track(string $code): never {
     $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $code) ?? '');
     if (strlen($code) !== 8) fail('Código de pedido inválido.', 422);
-    $s = db()->prepare('SELECT id,status,total,delivery_fee,created_at,updated_at,delivery_address FROM orders WHERE tenant_id=? AND external_order_id=? LIMIT 1');
+    $s = db()->prepare('SELECT id,status,total,delivery_fee,created_at,updated_at,delivery_address,payment_method,payment_status FROM orders WHERE tenant_id=? AND external_order_id=? LIMIT 1');
     $s->execute([tid(), 'loja-' . $code]);
     $order = $s->fetch();
     if (!$order) fail('Pedido não encontrado.', 404);
     $snapshot = json_decode((string)$order['delivery_address'], true) ?: [];
     $i = db()->prepare('SELECT name,quantity,line_total FROM order_items WHERE tenant_id=? AND order_id=?');
     $i->execute([tid(), $order['id']]);
-    ok(['id' => (int)$order['id'], 'code' => $code, 'status' => $order['status'], 'total' => money($order['total']), 'created_at' => $order['created_at'], 'updated_at' => $order['updated_at'], 'fulfillment' => $snapshot['fulfillment'] ?? 'delivery', 'items' => $i->fetchAll()]);
+    ok(['id' => (int)$order['id'], 'code' => $code, 'status' => $order['status'], 'total' => money($order['total']), 'created_at' => $order['created_at'], 'updated_at' => $order['updated_at'], 'fulfillment' => $snapshot['fulfillment'] ?? 'delivery', 'items' => $i->fetchAll(), 'payment_method' => $order['payment_method'], 'payment_label' => payment_label((string)$order['payment_method']), 'payment_status' => $order['payment_status']]);
 }
 
 /* ---------- Painel: cardápio, configurações e mídia (estilo WordPress) ---------- */
@@ -349,9 +365,9 @@ function admin_bulk_price(): never {
 
 function admin_settings(): never {
     require_permission('admin.manage');
-    if (method() === 'GET') ok(store_settings());
+    if (method() === 'GET') ok(array_diff_key(store_settings(), array_flip(MP_SECRET_KEYS)));
     if (method() !== 'PUT' && method() !== 'POST') fail('Método não suportado.', 405);
-    $d = request_json();
+    $d = array_diff_key(request_json(), array_flip(MP_SECRET_KEYS)); // segredos só pela tela do Mercado Pago
     $pdo = db(); $before = store_settings();
     $sel = $pdo->prepare('SELECT id FROM settings WHERE tenant_id=? AND setting_key=?');
     $upd = $pdo->prepare('UPDATE settings SET setting_value=?, updated_at=? WHERE tenant_id=? AND setting_key=?');

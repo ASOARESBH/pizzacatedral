@@ -7,6 +7,7 @@ declare(strict_types=1);
  *   POST /api/v1/store/checkout       cria o pedido (preço, taxa e desconto calculados no servidor)
  *   GET  /api/v1/store/track/{codigo} status do pedido para o cliente acompanhar
  *   POST /api/v1/orders/manual        pedido lançado pela equipe no painel (porta, telefone, WhatsApp...)
+ *   PUT  /api/v1/orders/{id}          edição do pedido pela equipe (bloqueada após sair para entrega ou com pagamento online)
  *
  * A loja é servida pelo mesmo domínio da API, por isso não precisa de token: o servidor
  * nunca confia em preços ou taxas enviados pelo navegador.
@@ -179,13 +180,38 @@ function admin_manual_order(array $data): never {
     store_checkout($data, true);
 }
 
+/** Motivo pelo qual o pedido não pode mais ser editado, ou null se pode. */
+function order_edit_lock(array $order): ?string {
+    if (in_array($order['status'], ['out_for_delivery', 'delivered'], true)) return 'O pedido já saiu para entrega e não pode mais ser editado.';
+    if ($order['status'] === 'cancelled') return 'Pedido cancelado não pode ser editado.';
+    if (in_array((string)$order['payment_method'], MP_ONLINE_METHODS, true)) return 'Pedido com pagamento online (Mercado Pago) não pode ser editado.';
+    $s = db()->prepare("SELECT 1 FROM deliveries WHERE tenant_id=? AND order_id=? AND status IN ('accepted','delivered') LIMIT 1");
+    $s->execute([tid(), (int)$order['id']]);
+    if ($s->fetchColumn()) return 'O entregador já aceitou a entrega; o pedido não pode mais ser editado.';
+    return null;
+}
+
+/** PUT orders/{id}: a equipe edita itens, cliente, entrega e pagamento com as mesmas regras do pedido manual. */
+function admin_edit_order(int $id, array $data): never {
+    require_permission('orders.manage');
+    $s = db()->prepare('SELECT * FROM orders WHERE id=? AND tenant_id=?');
+    $s->execute([$id, tid()]);
+    $order = $s->fetch();
+    if (!$order) fail('Pedido não encontrado.', 404);
+    if ($lock = order_edit_lock($order)) fail($lock, 409, ['locked' => true]);
+    store_checkout($data, true, $order);
+}
+
 /**
  * Cria o pedido com preços, taxa e desconto calculados no servidor.
  * $manual = true quando a equipe lança o pedido no painel: vale com a loja fechada, sem pedido mínimo,
  * pagamento presencial (dinheiro, cartão ou Pix), telefone opcional na retirada e taxa de entrega informada à mão.
+ * $edit = pedido existente: recalcula tudo com as mesmas regras e atualiza o pedido em vez de criar outro.
  */
-function store_checkout(array $data, bool $manual = false): never {
+function store_checkout(array $data, bool $manual = false, ?array $edit = null): never {
     $settings = store_settings();
+    $editMeta = $edit ? (json_decode((string)$edit['delivery_address'], true) ?: []) : [];
+    $manualSource = $edit ? $edit['source'] === 'manual' : $manual; // origem do pedido (a edição não muda Online/Manual)
     if (!$manual && !store_flag($settings, 'store_open', true)) fail($settings['closed_message'] ?? 'A loja está fechada no momento.', 423);
 
     $fulfillment = ($data['fulfillment'] ?? 'delivery') === 'pickup' ? 'pickup' : 'delivery';
@@ -202,8 +228,8 @@ function store_checkout(array $data, bool $manual = false): never {
     $allowed = $manual ? in_array($payment, DELIVERY_METHODS, true) : payment_method_allowed($payment, $payOptions);
     if (!$allowed) fail('Escolha a forma de pagamento.', 422, ['field' => 'payment_method']);
     $online = in_array($payment, MP_ONLINE_METHODS, true);
-    $channel = $manual ? (string)($data['channel'] ?? 'balcao') : '';
-    if ($manual && !isset(MANUAL_CHANNELS[$channel])) $channel = 'outro';
+    $channel = $manualSource ? (string)($data['channel'] ?? $editMeta['canal'] ?? 'balcao') : '';
+    if ($manualSource && !isset(MANUAL_CHANNELS[$channel])) $channel = 'outro';
     $paidNow = $manual && !empty($data['paid']);
     $feeOverride = $manual && isset($data['delivery_fee']) && trim((string)$data['delivery_fee']) !== '' ? money(str_replace(',', '.', (string)$data['delivery_fee'])) : null;
     $email = strtolower(safe_string($customer['email'] ?? '', 180));
@@ -254,11 +280,17 @@ function store_checkout(array $data, bool $manual = false): never {
             'precisao' => $quote['precision'], 'lat' => $quote['lat'] ?? null, 'lng' => $quote['lng'] ?? null, 'taxa_manual' => $feeOverride !== null ? true : null], fn($v) => $v !== null);
     }
 
-    $discount = 0.0; $coupon = null;
+    $discount = 0.0; $coupon = null; $oldRedemption = null;
+    if ($edit) {
+        $s = $pdo->prepare('SELECT cr.id, cr.coupon_id, c.code FROM coupon_redemptions cr JOIN coupons c ON c.id=cr.coupon_id AND c.tenant_id=cr.tenant_id WHERE cr.tenant_id=? AND cr.order_id=? LIMIT 1');
+        $s->execute([tid(), (int)$edit['id']]);
+        $oldRedemption = $s->fetch() ?: null;
+    }
     $couponCode = strtoupper(safe_string($data['coupon_code'] ?? '', 40));
     if ($couponCode !== '') {
         $coupon = coupon_for_code($couponCode);
-        if (!$coupon || ($coupon['usage_limit'] !== null && (int)$coupon['usage_count'] >= (int)$coupon['usage_limit'])) fail('Cupom inválido ou esgotado.', 422, ['field' => 'coupon_code']);
+        $alreadyHere = $coupon && $oldRedemption && (int)$oldRedemption['coupon_id'] === (int)$coupon['id']; // o próprio pedido já usou este cupom
+        if (!$coupon || (!$alreadyHere && $coupon['usage_limit'] !== null && (int)$coupon['usage_count'] >= (int)$coupon['usage_limit'])) fail('Cupom inválido ou esgotado.', 422, ['field' => 'coupon_code']);
         $discount = calculate_discount($coupon, $subtotal);
         if ($discount <= 0) fail('Esse cupom exige pedido mínimo de ' . number_format((float)$coupon['minimum_order'], 2, ',', '.') . '.', 422, ['field' => 'coupon_code']);
     }
@@ -268,7 +300,7 @@ function store_checkout(array $data, bool $manual = false): never {
     $total = max(0, money($subtotal - $discount + $deliveryFee));
 
     $notes = [];
-    if ($manual) $notes[] = 'PEDIDO MANUAL (' . MANUAL_CHANNELS[$channel] . ')';
+    if ($manualSource) $notes[] = 'PEDIDO MANUAL (' . MANUAL_CHANNELS[$channel] . ')';
     if ($combos) $notes[] = $combos . 'x ' . ($settings['combo_label'] ?: 'Combo') . ' (-R$ ' . number_format($comboDiscount, 2, ',', '.') . ')';
     $notes[] = $fulfillment === 'pickup' ? 'RETIRADA NO LOCAL' : 'ENTREGA';
     if ($feePending) $notes[] = 'Taxa de entrega a confirmar (bairro não cadastrado)';
@@ -277,6 +309,9 @@ function store_checkout(array $data, bool $manual = false): never {
 
     $code = strtoupper(bin2hex(random_bytes(4)));
     $idem = safe_string($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? $data['idempotency_key'] ?? '', 120);
+
+    if ($edit) store_update_order($edit, $editMeta, compact('name', 'phone', 'email', 'address', 'fulfillment', 'feePending', 'changeFor', 'customerNotes', 'channel', 'manualSource',
+        'paidNow', 'payment', 'items', 'subtotal', 'discount', 'deliveryFee', 'total', 'area', 'notes', 'coupon', 'couponDiscount', 'oldRedemption', 'comboDiscount', 'combos'));
 
     $pdo->beginTransaction();
     try {
@@ -305,7 +340,7 @@ function store_checkout(array $data, bool $manual = false): never {
                     ->execute([tid(), $customerId, $manual ? 'Pedido manual' : 'Loja virtual', $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
             }
         }
-        $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor] + ($manual ? ['canal' => $channel, 'lancado_por' => (string)(current_user(false)['name'] ?? '')] : []);
+        $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor, 'obs' => $customerNotes] + ($manual ? ['canal' => $channel, 'lancado_por' => (string)(current_user(false)['name'] ?? '')] : []);
         $source = $manual ? 'manual' : 'loja';
         $payStatus = $online ? 'pending' : ($paidNow ? 'paid' : 'on_delivery');
         $pdo->prepare('INSERT INTO orders(tenant_id,external_order_id,idempotency_key,customer_id,status,subtotal,discount,delivery_fee,total,payment_method,payment_status,delivery_area_id,delivery_address,notes,source,utm,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -340,6 +375,76 @@ function store_checkout(array $data, bool $manual = false): never {
         'total' => $total, 'fulfillment' => $fulfillment,
         'area' => $area ? ['name' => $area['name'], 'estimated_min' => (int)$area['estimated_min'], 'estimated_max' => (int)$area['estimated_max']] : null,
     ], 201);
+}
+
+/** Grava a edição de um pedido (chamado por store_checkout com os valores já recalculados). */
+function store_update_order(array $order, array $meta, array $v): never {
+    $pdo = db(); $orderId = (int)$order['id']; $user = current_user(false);
+    $wasPaid = $order['payment_status'] === 'paid';
+    $payStatus = ($v['paidNow'] || ($wasPaid && $v['payment'] === $order['payment_method'] && (float)$order['total'] === (float)$v['total'])) ? 'paid' : 'on_delivery';
+    $pdo->beginTransaction();
+    try {
+        // cliente: pelo telefone, como no pedido novo; sem telefone mantém o cadastro do próprio pedido
+        $customerId = 0;
+        if ($v['phone'] !== '') {
+            $s = $pdo->prepare('SELECT id FROM customers WHERE tenant_id=? AND phone=? LIMIT 1');
+            $s->execute([tid(), $v['phone']]);
+            $customerId = (int)($s->fetchColumn() ?: 0);
+        } elseif ($order['customer_id']) $customerId = (int)$order['customer_id'];
+        if ($customerId) {
+            $pdo->prepare('UPDATE customers SET name=?, whatsapp=COALESCE(NULLIF(?,\'\'),whatsapp), email=COALESCE(NULLIF(?,\'\'),email), updated_at=? WHERE id=? AND tenant_id=?')->execute([$v['name'], $v['phone'], $v['email'], now_utc(), $customerId, tid()]);
+        } else {
+            $pdo->prepare('INSERT INTO customers(tenant_id,name,phone,whatsapp,email,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $v['name'], $v['phone'], $v['phone'], $v['email'] ?: null, now_utc(), now_utc()]);
+            $customerId = (int)$pdo->lastInsertId();
+        }
+        if ($customerId !== (int)$order['customer_id']) {
+            if ($order['customer_id']) $pdo->prepare('UPDATE customers SET total_orders=CASE WHEN total_orders>0 THEN total_orders-1 ELSE 0 END, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $order['customer_id'], tid()]);
+            $pdo->prepare('UPDATE customers SET total_orders=total_orders+1,last_order_at=?,updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), now_utc(), $customerId, tid()]);
+        }
+        $a = $v['address'];
+        if ($a) {
+            $s = $pdo->prepare('SELECT id FROM customer_addresses WHERE tenant_id=? AND customer_id=? AND street=? AND number=? LIMIT 1');
+            $s->execute([tid(), $customerId, $a['street'], $a['number']]);
+            if (!$s->fetchColumn()) $pdo->prepare('INSERT INTO customer_addresses(tenant_id,customer_id,label,street,number,complement,neighborhood,city,state,cep,reference,is_default,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([tid(), $customerId, 'Pedido editado', $a['street'], $a['number'], $a['complement'], $a['neighborhood'], $a['city'], $a['state'], $a['cep'], $a['reference'], 0, now_utc()]);
+        }
+        $keep = array_intersect_key($meta, array_flip(['canal', 'lancado_por']));
+        if ($v['manualSource']) $keep['canal'] = $v['channel'];
+        $snapshot = $a + ['fulfillment' => $v['fulfillment'], 'fee_pending' => $v['feePending'], 'change_for' => $v['changeFor'], 'obs' => $v['customerNotes']] + $keep
+            + ['editado_por' => (string)($user['name'] ?? ''), 'editado_em' => now_utc()];
+        $pdo->prepare('UPDATE orders SET customer_id=?, subtotal=?, discount=?, delivery_fee=?, total=?, payment_method=?, payment_status=?, delivery_area_id=?, delivery_address=?, notes=?, updated_at=? WHERE id=? AND tenant_id=?')
+            ->execute([$customerId, $v['subtotal'], $v['discount'], $v['deliveryFee'], $v['total'], $v['payment'], $payStatus, $v['area']['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $v['notes']), now_utc(), $orderId, tid()]);
+        $pdo->prepare('DELETE FROM order_item_addons WHERE tenant_id=? AND order_item_id IN (SELECT id FROM order_items WHERE tenant_id=? AND order_id=?)')->execute([tid(), tid(), $orderId]);
+        $pdo->prepare('DELETE FROM order_items WHERE tenant_id=? AND order_id=?')->execute([tid(), $orderId]);
+        $itemStmt = $pdo->prepare('INSERT INTO order_items(tenant_id,order_id,product_id,size_id,name,quantity,unit_price,line_total,created_at) VALUES(?,?,?,?,?,?,?,?,?)');
+        foreach ($v['items'] as $it) $itemStmt->execute([tid(), $orderId, $it['product_id'], $it['size_id'], $it['name'], $it['quantity'], $it['unit_price'], $it['line_total'], now_utc()]);
+        // pagamento presencial: um registro só, acompanhando forma, valor e baixa
+        $s = $pdo->prepare('SELECT id FROM payments WHERE tenant_id=? AND order_id=? ORDER BY id DESC LIMIT 1');
+        $s->execute([tid(), $orderId]);
+        $paidAt = $payStatus === 'paid' ? now_utc() : null;
+        if ($pid = $s->fetchColumn()) $pdo->prepare('UPDATE payments SET method=?, status=?, amount=?, paid_at=CASE WHEN ?=\'paid\' THEN COALESCE(paid_at,?) ELSE NULL END, updated_at=? WHERE id=? AND tenant_id=?')->execute([$v['payment'], $payStatus, $v['total'], $payStatus, $paidAt, now_utc(), $pid, tid()]);
+        else $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,paid_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')->execute([tid(), $orderId, $v['payment'], $payStatus, $v['total'], $paidAt, now_utc(), now_utc()]);
+        // cupom: troca ou remove sem contar o uso duas vezes
+        $old = $v['oldRedemption']; $new = $v['coupon'];
+        if ($old && (!$new || (int)$new['id'] !== (int)$old['coupon_id'])) {
+            $pdo->prepare('DELETE FROM coupon_redemptions WHERE id=? AND tenant_id=?')->execute([$old['id'], tid()]);
+            $pdo->prepare('UPDATE coupons SET usage_count=CASE WHEN usage_count>0 THEN usage_count-1 ELSE 0 END, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $old['coupon_id'], tid()]);
+            $old = null;
+        }
+        if ($new && $old) $pdo->prepare('UPDATE coupon_redemptions SET discount=?, customer_id=? WHERE id=? AND tenant_id=?')->execute([$v['couponDiscount'], $customerId, $old['id'], tid()]);
+        elseif ($new) {
+            $pdo->prepare('UPDATE coupons SET usage_count=usage_count+1, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $new['id'], tid()]);
+            $pdo->prepare('INSERT INTO coupon_redemptions(tenant_id,coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $new['id'], $orderId, $customerId, $v['couponDiscount'], now_utc()]);
+        }
+        // pedido de entrega que virou retirada sai da fila do entregador
+        if ($v['fulfillment'] === 'pickup') $pdo->prepare("UPDATE deliveries SET status='cancelled', route_notes='Pedido alterado para retirada', updated_at=? WHERE tenant_id=? AND order_id=? AND status IN ('pending','assigned','released')")->execute([now_utc(), tid(), $orderId]);
+        $pdo->commit();
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+
+    audit('update', 'order', $orderId, ['total' => money($order['total']), 'payment_method' => $order['payment_method']], ['total' => $v['total'], 'payment_method' => $v['payment'], 'items' => count($v['items'])], 'panel');
+    enqueue_webhook('order.updated', ['order_id' => $orderId, 'status' => $order['status']]);
+    ok(['id' => $orderId, 'status' => $order['status'], 'source' => $order['source'], 'items' => $v['items'], 'subtotal' => $v['subtotal'], 'discount' => $v['discount'], 'combo_discount' => $v['comboDiscount'],
+        'combos' => $v['combos'], 'delivery_fee' => $v['deliveryFee'], 'fee_pending' => $v['feePending'], 'total' => $v['total'], 'fulfillment' => $v['fulfillment'], 'payment_status' => $payStatus, 'updated' => true]);
 }
 
 function store_track(string $code): never {

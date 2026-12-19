@@ -1,15 +1,23 @@
 Options -Indexes
+DirectoryIndex index.php index.html
 RewriteEngine On
 
 # API REST versionada: /api/v1/products -> /api/v1/index.php?route=products
 RewriteRule ^api/v1/?$ api/v1/index.php [QSA,L]
 RewriteRule ^api/v1/(.*)$ api/v1/index.php?route=$1 [QSA,L]
 
-# Nunca expor credenciais, banco, logs ou código interno.
-<FilesMatch "^(\.env|.*\.sqlite|.*\.log)$">
+# Painel administrativo (separado da loja): /painel  —  /admin e /wp-admin levam ao painel
+RewriteCond %{REQUEST_URI} ^(.*/)(admin|wp-admin|wp-login\.php|login)/?$ [NC]
+RewriteRule ^ %1painel/ [R=302,L]
+RewriteCond %{REQUEST_URI} ^(.*/)plataforma$ [NC]
+RewriteRule ^ %1plataforma/ [R=301,L]
+
+# Nunca expor credenciais, banco, logs, código interno, testes ou documentação técnica.
+<FilesMatch "^(\.env|.*\.sqlite.*|.*\.log|.*\.sh|.*\.sql|.*\.md|.*\.yaml)$">
   Require all denied
 </FilesMatch>
-RewriteRule ^(src|database|storage)/ - [F,L]
+RewriteRule ^(src|database|storage|scripts|tests|docs)(/|$) - [F,L]
+RewriteRule (^|/)\.git(/|$) - [F,L]
 
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"

@@ -1,0 +1,202 @@
+<?php
+declare(strict_types=1);
+/*
+ * Página inicial = loja virtual da loja (tenant) dona do domínio acessado.
+ * Título, prévia de compartilhamento, logo e cardápio vêm do banco de cada loja.
+ */
+require_once __DIR__ . '/src/bootstrap.php';
+
+$tenant = null; $data = null;
+try { $tenant = current_tenant(false); } catch (Throwable $e) { $tenant = null; }
+if (!$tenant || $tenant['status'] !== 'active') {
+    http_response_code($tenant ? 503 : 404);
+    $msg = $tenant ? 'Esta loja está temporariamente indisponível.' : 'Nenhuma loja está configurada para este endereço.';
+    echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>' . htmlspecialchars($tenant['name'] ?? 'Loja não encontrada') . '</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f7fb;color:#202332;text-align:center;padding:20px}</style></head><body><div><h1>' . htmlspecialchars($tenant['name'] ?? 'Loja não encontrada') . '</h1><p>' . $msg . '</p></div></body></html>';
+    exit;
+}
+$data = store_bootstrap_data();
+$st = $data['settings'];
+$e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$name = $st['store_name'] ?? $tenant['name'];
+$tagline = $st['tagline'] ?? '';
+$logo = ($st['logo_url'] ?? '') ?: 'assets/images/loja-padrao.svg';
+$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' ? 'https' : 'http';
+$host = (string)($_SERVER['HTTP_HOST'] ?? request_host());
+$base = rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/\\');
+$url = $scheme . '://' . $host . $base . '/';
+$abs = fn($p) => preg_match('#^https?://#', $p) ? $p : $url . ltrim($p, '/');
+$prices = [];
+foreach ($data['products'] as $p) foreach ($p['sizes'] as $sz) $prices[] = (float)$sz['price'];
+$from = $prices ? 'A partir de R$ ' . number_format(min($prices), 2, ',', '.') . '. ' : '';
+$desc = trim(($st['promo_title'] ?? '') . ' ' . ($st['promo_subtitle'] ?? '')) ?: 'Peça online com entrega ou retirada.';
+$description = "Peça online na $name" . (($st['address'] ?? '') ? ' – ' . $st['address'] : '') . ". $from$desc";
+$theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['theme_color'] : '#7a0d0d';
+?><!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="<?= $e($theme) ?>">
+<title><?= $e($name) ?><?= $tagline ? ' · ' . $e($tagline) : '' ?> | Peça online</title>
+<meta name="description" content="<?= $e($description) ?>">
+<link rel="canonical" href="<?= $e($url) ?>">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="<?= $e($name) ?>">
+<meta property="og:title" content="<?= $e($name) ?> 🍕 <?= $e($tagline ?: 'Peça online') ?>">
+<meta property="og:description" content="<?= $e($description) ?>">
+<meta property="og:image" content="<?= $e($abs($logo)) ?>">
+<meta property="og:url" content="<?= $e($url) ?>">
+<link rel="icon" href="<?= $e($logo) ?>">
+<link rel="apple-touch-icon" href="<?= $e($logo) ?>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/store.css?v=3">
+<script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
+<script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
+</head>
+<body>
+<a class="skip" href="#cardapio">Pular para o cardápio</a>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="./" aria-label="<?= $e($name) ?>, início">
+      <img src="<?= $e($logo) ?>" alt="" width="44" height="44" data-logo>
+      <span><b data-s="store_name"><?= $e($name) ?></b><small data-s="tagline"><?= $e($tagline) ?></small></span>
+    </a>
+    <button class="track-link hidden" id="trackLink" type="button">Meu pedido</button>
+    <button class="cart-top" id="cartTop" type="button" aria-label="Abrir carrinho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5.2 4H2V2h4.8l.9 2H21l-3.4 8.2a2 2 0 0 1-1.8 1.3H8.1l-1 1.8V16h12v2H6a1.9 1.9 0 0 1-1.7-2.9l1.4-2.5L5.2 4Z"/></svg><span id="cartTopCount">0</span></button>
+  </div>
+</header>
+
+<div class="closed-bar hidden" id="closedBar" role="status"></div>
+
+<section class="hero">
+  <div class="wrap hero-in">
+    <img class="hero-logo" src="<?= $e($logo) ?>" alt="<?= $e($name) ?>" width="150" height="150" data-logo>
+    <div>
+      <h1>Peça sua pizza <span>online</span></h1>
+      <?php if (!empty($st['promo_title'])): ?><div class="promo"><span data-s="promo_title"><?= $e($st['promo_title']) ?></span><small data-s="promo_subtitle"><?= $e($st['promo_subtitle'] ?? '') ?></small></div><?php endif; ?>
+      <ul class="perks"><li>🛵 Delivery</li><li>🏠 Retirada</li><li>🍕 Meio a meio</li></ul>
+    </div>
+  </div>
+</section>
+
+<div class="sizes-bar" id="sizesBar">
+  <div class="wrap">
+    <div class="sizes-head">
+      <p class="step">1. Tamanho</p>
+      <div class="mode" role="group" aria-label="Tipo de pizza">
+        <button type="button" data-mode="whole" aria-pressed="true">Inteira</button>
+        <button type="button" data-mode="half" aria-pressed="false">Meio a meio</button>
+      </div>
+    </div>
+    <div class="sizes" id="sizes" role="group" aria-label="Tamanho da pizza"></div>
+  </div>
+</div>
+
+<div class="wrap layout">
+<main id="cardapio">
+  <div class="half-hint hidden" id="halfHint" role="status"></div>
+  <nav class="cats hidden" id="cats" aria-label="Categorias"></nav>
+  <div id="catalog"><p class="loading">Carregando cardápio…</p></div>
+
+  <section class="info" aria-label="Contato e endereço">
+    <a class="line" id="waLink" href="#" target="_blank" rel="noopener"><span class="ic">💬</span><span><b data-s="phone_display"><?= $e($st['phone_display'] ?? '') ?></b><small>WhatsApp</small></span></a>
+    <a class="line" id="mapLink" href="#" target="_blank" rel="noopener"><span class="ic">📍</span><span><b data-s="address"><?= $e($st['address'] ?? '') ?></b><small>Abrir no mapa</small></span></a>
+    <a class="line" id="igLink" href="#" target="_blank" rel="noopener"><span class="ic">📷</span><span><b id="igText">@<?= $e($st['instagram'] ?? '') ?></b><small>Instagram</small></span></a>
+    <div class="line hidden" id="hoursLine"><span class="ic">🕒</span><span><b data-s="opening_hours"></b><small>Horário de funcionamento</small></span></div>
+  </section>
+  <p class="note" data-s="promo_note"><?= $e($st['promo_note'] ?? '') ?></p>
+</main>
+<aside class="desk-cart" id="deskCart" aria-label="Resumo do pedido">
+  <h2>Seu pedido</h2>
+  <div id="deskItems"></div>
+  <div class="desk-sum" id="deskSum"></div>
+  <button class="send" type="button" id="deskGo" disabled>Finalizar pedido</button>
+</aside>
+</div>
+
+<footer class="foot"><div class="wrap">© <span id="year"></span> <?= $e($name) ?><?= !empty($st['city']) ? ' · ' . $e($st['city']) : '' ?></div></footer>
+
+<div class="cartbar" id="cartbar">
+  <button class="btn" id="cartBtn" type="button" aria-haspopup="dialog">
+    <span><span class="count" id="cartCount">0</span>&nbsp; Ver carrinho</span>
+    <span class="tot" id="cartTot">R$ 0,00</span>
+  </button>
+</div>
+
+<!-- Carrinho e finalização -->
+<div class="panel" id="panel" aria-hidden="true">
+  <div class="backdrop" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-in">
+      <div class="grab"></div>
+      <div class="sheet-head"><h2 id="sheetTitle">Seu pedido</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></div>
+
+      <div id="cartView">
+        <div id="cartItems"></div>
+        <div id="checkoutBox">
+          <form id="checkout" novalidate>
+            <fieldset>
+              <legend>Como quer receber?</legend>
+              <div class="seg" id="fulfillSeg">
+                <label><input type="radio" name="fulfillment" value="delivery" checked><span>🛵 Entrega</span></label>
+                <label id="pickupOpt"><input type="radio" name="fulfillment" value="pickup"><span>🏠 Retirar no local</span></label>
+              </div>
+            </fieldset>
+
+            <div class="grid2">
+              <label class="f">Seu nome<input name="name" autocomplete="name" required placeholder="Como podemos te chamar?"></label>
+              <label class="f">WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="(31) 9 9999-9999"></label>
+            </div>
+
+            <div id="addrBox">
+              <div class="grid2">
+                <label class="f">Bairro<input name="neighborhood" list="areasList" autocomplete="address-level3" required placeholder="Ex.: Jardim Guanabara"></label>
+                <label class="f">CEP <small>(opcional)</small><input name="cep" inputmode="numeric" autocomplete="postal-code" placeholder="31742-330"></label>
+              </div>
+              <datalist id="areasList"></datalist>
+              <div class="grid-addr">
+                <label class="f">Rua<input name="street" autocomplete="address-line1" required></label>
+                <label class="f">Número<input name="number" inputmode="numeric" required></label>
+              </div>
+              <div class="grid2">
+                <label class="f">Complemento<input name="complement" placeholder="Apto, bloco…"></label>
+                <label class="f">Referência<input name="reference" placeholder="Perto de…"></label>
+              </div>
+              <p class="fee-msg" id="feeMsg"></p>
+            </div>
+
+            <fieldset>
+              <legend>Pagamento <small>(na entrega ou retirada)</small></legend>
+              <div class="seg">
+                <label><input type="radio" name="payment_method" value="pix" checked><span>Pix</span></label>
+                <label><input type="radio" name="payment_method" value="card"><span>Cartão</span></label>
+                <label><input type="radio" name="payment_method" value="cash"><span>Dinheiro</span></label>
+              </div>
+            </fieldset>
+            <label class="f hidden" id="changeBox">Troco para quanto?<input name="change_for" inputmode="decimal" placeholder="Ex.: 100"></label>
+
+            <div class="coupon">
+              <label class="f">Cupom<input name="coupon_code" autocapitalize="characters" placeholder="Opcional"></label>
+            </div>
+            <label class="f">Observações<textarea name="notes" placeholder="Ex.: sem cebola, bem assada…"></textarea></label>
+
+            <div class="sum" id="sum"></div>
+            <button class="send" id="sendBtn" type="submit">Fazer pedido</button>
+            <p class="err hidden" id="err" role="alert"></p>
+            <p class="help">Você recebe o número do pedido e acompanha o status por aqui.</p>
+          </form>
+        </div>
+      </div>
+
+      <div id="doneView" class="hidden"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/store.js?v=3"></script>
+</body>
+</html>

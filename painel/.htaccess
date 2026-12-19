@@ -1,0 +1,5 @@
+# O painel não deve aparecer no Google nem ser guardado em cache
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow"
+  Header always set Cache-Control "no-store"
+</IfModule>

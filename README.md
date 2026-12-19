@@ -1,90 +1,108 @@
-# Pizza Catedral ERP Delivery
+# Plataforma multi-lojas — Pizza Catedral (loja virtual + ERP Delivery)
 
-ERP operacional modular para a Pizza Catedral, preparado para receber pedidos do site exclusivamente por API REST. O projeto combina PHP 8.x, PDO, MySQL/MariaDB em produção, SQLite para desenvolvimento local e frontend em HTML, CSS e JavaScript Vanilla.
+E-commerce de pizzaria no modelo "site + painel" (como o WordPress), **multi-tenant**: uma única instalação atende várias lojas, cada uma no seu domínio, com cardápio, pedidos, clientes, usuários, configurações e credenciais isolados. A primeira loja é a Pizza Catedral (`pizzacatedral.com.br`). Tudo roda em PHP 8 + PDO (MySQL/MariaDB em produção, SQLite no desenvolvimento) e HTML/CSS/JavaScript puro, em hospedagem cPanel comum.
 
-> O ERP é a fonte única dos dados operacionais. O site é o canal comercial e não possui acesso direto ao banco.
+| Endereço (em cada domínio de loja) | O que é |
+| --- | --- |
+| `/` (raiz, `index.php`) | Loja virtual da loja dona do domínio, pronta para celular e computador: cardápio, meio a meio, carrinho, entrega/retirada, pagamento e acompanhamento |
+| `/painel/` | Painel da loja (login dos usuários **daquela** loja). `/admin` e `/wp-admin` redirecionam para cá |
+| `/plataforma/` | Painel do administrador da plataforma: cria lojas, domínios, 1º usuário, suspende/ativa, gera credenciais (pode ser restrito a um domínio com `PLATFORM_DOMAINS`) |
+| `/?pedido=CODIGO` | Acompanhamento do pedido |
+| `/cardapio.html` | Link antigo — redireciona para a loja |
+
+A loja não tem link para os painéis, e `/painel` e `/plataforma` não são indexados pelo Google (`robots.txt` + `X-Robots-Tag`).
+
+## Multi-tenant
+
+- **Um banco, coluna `tenant_id`**: as 31 tabelas de negócio têm `tenant_id`; slugs, códigos de cupom, chaves de configuração e ids externos de pedido são únicos **por loja**. Toda consulta da API filtra pela loja atual (`tid()`); chaves estrangeiras enviadas pelo painel são conferidas contra a loja.
+- **Loja identificada pelo domínio** (`tenants` + `tenant_domains`, `www.` é ignorado). Em `localhost`/desenvolvimento, domínios não cadastrados usam `DEFAULT_TENANT`. Em produção, domínio desconhecido mostra "loja não encontrada".
+- **Sessão por loja**: o login vale só no domínio da loja em que foi feito; o administrador da plataforma é um usuário sem loja (`tenant_id` NULL, papel `super_admin`).
+- **Credenciais por loja**: API key, token do site e segredo de webhook próprios (guardados como hash/segredo na tabela `tenants`), exibidos uma única vez e regeneráveis no painel da loja ou da plataforma. O worker de webhooks usa a URL e o segredo de cada loja.
+- **Página inicial por loja**: `index.php` gera título, descrição, prévia de compartilhamento (`og:*`), logo, cor e dados estruturados da loja do domínio, e já embute o cardápio no HTML.
+- **Mídia por loja**: uploads ficam em `assets/uploads/<identificador-da-loja>/`.
+- **Suspensão**: loja suspensa sai do ar (vitrine e API pública), mas os dados permanecem.
+
+### Colocar uma nova loja no ar
+
+1. Em `/plataforma/` → **Nova loja**: nome, domínio(s), e-mail do administrador (senha opcional) e, se quiser, o cardápio modelo de pizzaria. Ou pelo terminal: `php scripts/create-tenant.php "Nome" dominio.com.br admin@dominio.com.br --modelo`.
+2. No cPanel, adicione o domínio como **domínio adicional/alias apontando para a mesma pasta** da instalação e ative o SSL dele.
+3. O dono da loja entra em `https://dominio/painel/`, troca a senha, ajusta **Configurações da loja** (logo, WhatsApp, textos), **Cardápio e preços** e **Áreas de delivery**.
+
+## Como funciona a loja
+
+1. O cliente escolhe o tamanho (P/M/G), inteira ou **meio a meio** (cobra o maior preço entre os dois sabores) e adiciona ao carrinho.
+2. Na finalização informa nome, WhatsApp, entrega (bairro, rua, número…) ou retirada, forma de pagamento (Pix, cartão ou dinheiro com troco), cupom e observações.
+3. O servidor recalcula tudo: preço oficial de cada item, taxa do bairro (cadastrada em *Áreas de delivery*), pedido mínimo e cupom. Valores enviados pelo navegador são ignorados.
+4. O pedido entra no painel como **Recebido**, com aviso sonoro. O cliente recebe número e código, acompanha o status na loja e pode mandar o comprovante pelo WhatsApp.
+5. Se a API estiver fora do ar, a loja mostra o cardápio de contingência e envia o pedido direto pelo WhatsApp da loja.
+
+## O que se gerencia no painel
+
+| Módulo | Uso |
+| --- | --- |
+| **Cardápio e preços** | Produtos com foto (upload), descrição, tamanhos e preços; pausar/ativar; "preço único por tamanho" para promoções do tipo *qualquer sabor* |
+| **Configurações da loja** | Abrir/fechar a loja, horário, nome, slogan, faixa de promoção, WhatsApp que recebe pedidos, endereço, Instagram, retirada, regra para bairro sem taxa, pedido mínimo |
+| **Pedidos / Cozinha / Expedição** | Detalhe do pedido (itens, endereço, troco, observações), mudança de status, impressão, atribuição de entregador |
+| **Áreas de delivery** | Taxa, pedido mínimo e prazo por bairro (ou prefixo de CEP) |
+| Categorias, Cupons, Clientes, Entregadores, Estoque, Relatórios, Auditoria | Módulos do ERP já existentes |
 
 ## Estrutura
 
 | Pasta | Responsabilidade |
 | --- | --- |
-| `api/v1/` | Roteador REST versionado, autenticação e contratos públicos |
-| `src/` | Bootstrap, ambiente, banco, sessões, CSRF, RBAC, rate limit, auditoria e logs |
-| `database/` | Schemas MySQL/SQLite e instalador/seed |
-| `admin/` | Painel de operação em Vanilla JS |
-| `assets/` | CSS e JavaScript compartilhados do painel |
-| `scripts/` | Worker de webhooks e rotina de backup |
-| `docs/` | OpenAPI, integração com o site e mapa de implementação |
-| `tests/` | Smoke test de API e fluxo de pedido |
-| `storage/` | Logs, backups e banco SQLite local; dados são ignorados pelo Git |
+| `index.php`, `css/store.css`, `js/store.js` | Loja virtual (página inicial, por domínio) |
+| `painel/` | Painel da loja (usa `assets/css/admin.css` e `assets/js/admin.js`) |
+| `plataforma/` | Painel da plataforma (usa `assets/js/platform.js`) |
+| `src/tenant.php`, `src/platform.php` | Resolução da loja pelo domínio, provisionamento de lojas e API da plataforma |
+| `api/v1/` | API REST versionada |
+| `src/bootstrap.php` | Ambiente, banco, sessão, CSRF, RBAC, rate limit, auditoria e logs |
+| `src/store.php` | Rotas da loja (`store/*`) e do painel para cardápio, configurações e mídia |
+| `database/` | Schemas MySQL/SQLite e instalador com o cardápio de inauguração |
+| `assets/images/cardapio/` | Fotos dos sabores · `assets/uploads/` recebe as fotos enviadas pelo painel |
+| `scripts/`, `tests/`, `docs/`, `storage/` | Worker de webhooks e backup, testes, documentação, logs/backups (bloqueados na web) |
 
-## Instalação local
-
-```bash
-cp .env.example .env
-php database/install.php
-php -S 127.0.0.1:8080 -t .
-```
-
-A loja fica em `http://127.0.0.1:8080/` e o painel em `http://127.0.0.1:8080/admin/`. O seed cria um usuário de desenvolvimento `admin@pizzacatedral.com.br` com a senha temporária `admin123`. **Troque a senha e todos os segredos antes de qualquer uso real.**
-
-Para validar a instalação:
+## Instalação local (XAMPP ou PHP embutido)
 
 ```bash
-./tests/smoke.sh
-php -l api/v1/index.php
-node --check js/script.js
-node --check assets/js/admin.js
+cp .env.example .env                 # DB_DRIVER=sqlite para testar; DEFAULT_TENANT=pizza-catedral
+ADMIN_PASSWORD='senha-da-loja' PLATFORM_ADMIN_PASSWORD='senha-da-plataforma' php database/install.php
+php -S 127.0.0.1:8080 -t .           # ou acesse pelo Apache do XAMPP (localhost usa DEFAULT_TENANT)
 ```
 
-## API
+Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `/plataforma/`. Senhas não informadas são geradas e exibidas uma única vez. Para testar outra loja localmente, crie-a com um domínio `*.test` e aponte esse nome para `127.0.0.1` no arquivo `hosts`.
 
-O contrato completo está em [`docs/openapi.yaml`](docs/openapi.yaml). A API aceita `X-API-Key` ou `Authorization: Bearer ...` para integrações servidor-servidor. O site usa `X-Site-Token` para mutações públicas limitadas. Leituras de catálogo podem ser públicas quando `API_PUBLIC_READ=true`, com rate limit e CORS.
+## Publicação na hospedagem (cPanel)
 
-Endpoints essenciais:
-
-```text
-GET  /api/v1/menu
-GET  /api/v1/products
-GET  /api/v1/categories
-GET  /api/v1/addons
-GET  /api/v1/combos
-GET  /api/v1/settings
-GET  /api/v1/delivery-areas
-POST /api/v1/orders
-GET  /api/v1/orders/{id}
-POST /api/v1/orders/{id}/cancel
-POST /api/v1/orders/{id}/status
-POST /api/v1/customers
-GET  /api/v1/customers/{id}
-GET  /api/v1/customers/{id}/loyalty
-POST /api/v1/coupons/validate
-POST /api/v1/delivery
-```
-
-## Operação e automação
-
-O painel contém visão geral, pedidos, cozinha, expedição, produtos, categorias, adicionais, combos, delivery, entregadores, clientes, estoque/ficha, cupons, fidelidade, marketing, financeiro, relatórios, auditoria e integrações. Cada módulo registra eventos de diagnóstico no navegador; as mutações importantes gravam auditoria com usuário, IP, antes e depois.
-
-Configure os jobs abaixo no cron do servidor:
+1. Crie um banco MySQL/MariaDB e um usuário no cPanel.
+2. Envie os arquivos do repositório para `public_html` (sem `.git`, `tests/` e `docs/` se preferir).
+3. Crie o `.env` a partir de `.env.example` com `APP_ENV=production`, `DB_DRIVER=mysql`, dados do banco e segredos fortes (`ERP_API_KEY`, `ERP_API_TOKEN`, `ERP_WEBHOOK_SECRET`, `SITE_PUBLIC_TOKEN`).
+4. No Terminal do cPanel: `ADMIN_PASSWORD='senha-forte' PLATFORM_ADMIN_PASSWORD='outra-senha-forte' php database/install.php` (só roda pelo terminal). Ele cria a plataforma e a primeira loja com os domínios de `FIRST_TENANT_DOMAINS` (padrão `pizzacatedral.com.br`).
+   O domínio principal deve apontar para a pasta da instalação (`public_html`), para que `https://www.pizzacatedral.com.br/` abra a loja direto na raiz.
+5. Garanta permissão de escrita em `storage/` e `assets/uploads/`, HTTPS ativo e `mod_rewrite` ligado.
+6. Entre em `/painel/`, cadastre as **Áreas de delivery** com as taxas reais e revise as **Configurações da loja**. Novas lojas são criadas em `/plataforma/`.
+7. Configure no cron o worker de webhooks e o backup:
 
 ```cron
 */2 * * * * /usr/bin/php /caminho/pizzacatedral/scripts/process-webhooks.php >> /caminho/pizzacatedral/storage/logs/cron.log 2>&1
 15 3 * * * /usr/bin/php /caminho/pizzacatedral/scripts/backup.php >> /caminho/pizzacatedral/storage/logs/backup.log 2>&1
 ```
 
-O worker faz retry com backoff exponencial, limite de cinco tentativas e registro em `integration_logs`. O backup mantém a quantidade definida por `BACKUP_RETENTION`.
+## Testes
 
-## Deploy em hospedagem PHP/cPanel
+```bash
+ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
+php -S 127.0.0.1:8080 -t . &
+./tests/smoke.sh && ./tests/store.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh
+```
 
-Crie um banco MySQL/MariaDB isolado, importe [`database/schema.sql`](database/schema.sql), configure `.env` fora de qualquer área pública quando possível e aponte o document root para o projeto. Habilite HTTPS, mod_rewrite e PHP 8.x com PDO MySQL. O `.htaccess` bloqueia `src/`, `database/`, `storage/`, `.env`, SQLite e logs.
+`tests/tenancy.sh` cria uma segunda loja pela API da plataforma e confere o isolamento: vitrine por domínio, login e sessão por loja, cardápio, pedidos, rastreio, chaves de API e suspensão.
 
-Separe valores para `development`, `staging` e `production`; nunca copie credenciais produtivas para desenvolvimento. Após o primeiro login, altere senha, API keys e segredo HMAC. Faça um teste de restauração do backup, verifique permissões de escrita em `storage/` e valide os webhooks com assinatura real.
+`tests/store.sh` cobre vitrine, checkout inteiro e meio a meio, taxa por bairro, cupom com limite, idempotência, loja fechada, acompanhamento e as rotas do painel.
 
-## Segurança implementada
+## API
 
-As consultas utilizam prepared statements, os valores oficiais são recalculados no servidor, sessões usam cookie HttpOnly/SameSite, mutações do painel exigem CSRF, o painel usa RBAC, a API aplica rate limit, webhooks usam HMAC, logs redigem segredos e dados de cartão e o sistema não armazena dados completos de cartão.
+Contrato em [`docs/openapi.yaml`](docs/openapi.yaml). Todas as rotas respondem pela loja do domínio da requisição. A loja usa as rotas públicas `GET store/bootstrap`, `POST store/checkout` e `GET store/track/{codigo}` (rate limit por IP). Integrações externas continuam com `X-API-Key`/Bearer nas rotas `orders`, `customers`, `coupons`, `delivery` etc.; o painel usa sessão + CSRF + RBAC.
 
-## Integração do site
+## Segurança
 
-Leia [`docs/pizza-catedral-site-integration.md`](docs/pizza-catedral-site-integration.md) para configurar catálogo, pedidos, clientes, UTM, delivery, cupons, idempotência, eventos de status e fallback comercial.
+Prepared statements em todas as consultas; preços, taxas e descontos recalculados no servidor; sessão HttpOnly/SameSite e CSRF no painel; RBAC por papel; rate limit na API e na loja; HMAC nos webhooks; logs com segredos mascarados; upload só de imagens validadas, com execução de scripts bloqueada em `assets/uploads/`; `.env`, banco, logs, scripts, testes e docs bloqueados pelo `.htaccess`; instalador apenas por linha de comando e sem senha padrão.

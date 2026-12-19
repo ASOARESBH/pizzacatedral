@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /painel/
+Disallow: /plataforma/
+Disallow: /api/

@@ -112,7 +112,7 @@ Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `
 ```bash
 ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
 MAIL_FAKE=1 MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
-./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh
+./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh && ./tests/manual_order.sh
 ```
 
 `tests/order_flow.sh` cobre a sequência do pedido e os campos ocultos/opcionais/obrigatórios.
@@ -126,6 +126,8 @@ MAIL_FAKE=1 MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080
 `tests/tenancy.sh` cria uma segunda loja pela API da plataforma e confere o isolamento: vitrine por domínio, login e sessão por loja, cardápio, pedidos, rastreio, chaves de API e suspensão.
 
 `tests/store.sh` cobre vitrine, checkout inteiro e meio a meio, taxa por bairro, cupom com limite, idempotência, loja fechada, acompanhamento e as rotas do painel.
+
+`tests/manual_order.sh` cobre o pedido manual do painel (porta, telefone, WhatsApp): exige login, vale com a loja fechada, retirada sem telefone, pago na hora, taxa informada à mão, origem "manual" e o filtro Online/Manual.
 
 ## API
 

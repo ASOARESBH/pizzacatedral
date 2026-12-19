@@ -199,3 +199,31 @@ legend small,.f small{font-weight:400;color:#8a6d6d}
   body{padding-bottom:24px}
 }
 @media(min-width:1400px){.wrap{max-width:1280px}.list{grid-template-columns:repeat(3,minmax(0,1fr))}.item{grid-template-columns:1fr;text-align:left}.item img,.item .ph{width:100%;height:170px}}
+
+/* ===== Abas do cardápio (Pizzas / Bebidas / Sobremesas) ===== */
+.cats{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.tab{flex:1 0 auto;white-space:nowrap;border:2px solid var(--line);border-radius:14px;padding:9px 16px;font-family:var(--display);font-weight:800;font-size:1.05rem;background:rgba(0,0,0,.2);color:#fff;transition:.15s}
+.tab small{font-family:'Poppins',sans-serif;font-size:.7rem;font-weight:700;background:rgba(255,255,255,.18);border-radius:10px;padding:1px 7px;margin-left:4px;vertical-align:middle}
+.tab[aria-selected=true]{background:var(--yellow);color:#6b0a0a;border-color:var(--yellow);box-shadow:0 4px 0 var(--yellow-d)}
+.tab[aria-selected=true] small{background:#6b0a0a;color:var(--yellow)}
+.item img.contain{object-fit:contain;background:radial-gradient(circle,#a31b1b,#5c0909)}
+.combo-banner{display:flex;align-items:center;gap:12px;background:linear-gradient(90deg,var(--yellow),#ffe66d);color:#6b0a0a;border-radius:14px;padding:10px 14px;margin:0 0 14px;box-shadow:0 4px 0 var(--yellow-d)}
+.combo-banner b{font-family:var(--display);font-size:1.15rem;display:block;line-height:1.1}
+.combo-banner small{font-size:.8rem;font-weight:600}
+.combo-fire{font-size:1.8rem}
+.combo-line{color:#1f7a3f;font-weight:600}
+.desk-sum .combo-line{font-size:.82rem;margin-bottom:6px}
+.empty-tab{text-align:center;padding:40px 16px;background:rgba(0,0,0,.18);border:1.5px dashed var(--line);border-radius:var(--r)}
+.empty-tab span{font-size:3rem;display:block}
+.empty-tab b{font-family:var(--display);font-size:1.6rem;color:var(--yellow);display:block;margin:6px 0}
+.empty-tab p{color:var(--muted);font-size:.9rem}
+@media(min-width:1024px){.desk-cart{top:250px;max-height:calc(100vh - 270px)}.sec-title{scroll-margin-top:260px}.tab{flex:0 0 auto;min-width:170px}}
+@media(min-width:1400px){.item img.contain{height:200px}}
+@media(max-width:600px){
+  .tab{flex:1 1 0;min-width:0;padding:8px 4px;font-size:.95rem;text-align:center}
+  .tab small{display:none}
+  .combo-banner b{font-size:1rem}
+}
+@media(max-width:600px){.cats{gap:6px}.tab{font-size:.86rem;padding:8px 2px;border-radius:12px;letter-spacing:-.2px}}
+.row{flex-wrap:wrap;row-gap:6px}

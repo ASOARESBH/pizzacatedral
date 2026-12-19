@@ -7,8 +7,9 @@
   const FALLBACK = {
     settings: { store_name: 'Pizza Catedral', tagline: 'Sabor Divino!', whatsapp: '5531982573496', phone_display: '(31) 98257-3496',
       address: 'Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH', instagram: 'pizzacatedralbh', promo_title: 'Preço promocional de inauguração',
-      promo_subtitle: 'Qualquer sabor', promo_note: 'Preços promocionais por tempo limitado.', store_open: '1', pickup_enabled: '1', delivery_unlisted: 'accept' },
-    categories: [{ id: 1, name: 'Pizzas', slug: 'pizzas' }],
+      promo_subtitle: 'Qualquer sabor', promo_note: 'Preços promocionais por tempo limitado.', store_open: '1', pickup_enabled: '1', delivery_unlisted: 'accept',
+      combo_label: 'Combo: Pizza Grande + Coca-Cola 2 L', combo_price: '63.00', combo_size_slug: 'g', combo_product_slug: 'coca-cola-2l' },
+    categories: [{ id: 1, name: 'Pizzas', slug: 'pizzas' }, { id: 2, name: 'Bebidas', slug: 'bebidas' }, { id: 3, name: 'Sobremesas', slug: 'sobremesas' }],
     delivery_areas: [],
     products: [
       ['À Moda da Casa', 'Molho, muçarela, presunto, calabresa, bacon, tomate, cebola, pimentão e orégano.', 'moda-da-casa', 1],
@@ -22,7 +23,16 @@
       ['Frango com Requeijão', 'Molho, muçarela, frango desfiado, requeijão cremoso e orégano.', 'frango-requeijao', 0],
     ].map(([name, description, img, featured], i) => ({ id: i + 1, category_id: 1, category_slug: 'pizzas', name, description, featured, image_url: `assets/images/cardapio/${img}.jpg`,
       sizes: [['Pequena 25 cm', 'p', 35], ['Média 30 cm', 'm', 43], ['Grande 35 cm', 'g', 49.99]].map(([n, s, price], k) => ({ id: (i + 1) * 10 + k, name: n, slug: s, price })) }))
+      .concat([
+        ['Coca-Cola 2 L', 'coca-cola-2l', 'Garrafa 2 litros, gelada.', 'cola-2l', 15], ['Coca-Cola Zero 2 L', 'coca-cola-zero-2l', 'Garrafa 2 litros, gelada.', 'cola-zero-2l', 15],
+        ['Guaraná 2 L', 'guarana-2l', 'Garrafa 2 litros, gelada.', 'guarana-2l', 12], ['Guarapan 2 L', 'guarapan-2l', 'Garrafa 2 litros, gelada.', 'guarapan-2l', 12],
+        ['Kuat 2 L', 'kuat-2l', 'Garrafa 2 litros, gelada.', '', 9], ['Coca-Cola 1 L', 'coca-cola-1l', 'Garrafa individual 1 litro, gelada.', 'cola-2l', 10],
+        ['Coca-Cola Zero 600 ml', 'coca-cola-zero-600ml', 'Garrafa individual 600 ml, gelada.', 'cola-zero-2l', 10],
+        ['Coca-Cola lata', 'coca-cola-lata', 'Lata 350 ml, gelada.', 'cola-lata', 6], ['Coca-Cola Zero lata', 'coca-cola-zero-lata', 'Lata 350 ml, gelada.', 'cola-zero-lata', 6],
+      ].map(([name, slug, description, img, price], i) => ({ id: 100 + i, category_id: 2, category_slug: 'bebidas', name, slug, description, featured: 0,
+        image_url: img ? `assets/images/bebidas/${img}.jpg` : '', sizes: [{ id: 1000 + i, name: 'Unidade', slug: 'un', price }] })))
   };
+  const TAB_ICON = { pizzas: '🍕', bebidas: '🥤', sobremesas: '🍰', combos: '🔥' };
   const STATUS = [['received', 'Pedido recebido'], ['confirmed', 'Confirmado pela loja'], ['preparing', 'No forno'], ['ready', 'Pronto'], ['out_for_delivery', 'Saiu para entrega'], ['delivered', 'Entregue']];
 
   const $ = s => document.querySelector(s);
@@ -35,7 +45,7 @@
     set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)); } catch (e) { /* modo privado */ } }
   };
 
-  const S = { settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
+  const S = { tab: null, settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
 
   async function api(route, opts = {}) {
     const headers = { ...(opts.headers || {}) };
@@ -96,7 +106,6 @@
   }
   function renderSizes() {
     const slugs = sizeSlugs();
-    $('#sizesBar').classList.toggle('hidden', !slugs.length);
     const pizzas = S.products.filter(isPizza);
     $('#sizes').style.setProperty('--n', Math.max(1, slugs.length));
     $('#sizes').innerHTML = slugs.map((slug, i) => {
@@ -122,18 +131,41 @@
   }
 
   /* ---------- Catálogo ---------- */
+  function tabs() {
+    const list = S.categories.map(c => ({ ...c, items: S.products.filter(p => Number(p.category_id) === Number(c.id)) }));
+    const orphans = S.products.filter(p => !list.some(g => g.items.includes(p)));
+    if (orphans.length) list.push({ id: 0, name: 'Outros', slug: 'outros', items: orphans });
+    return list.filter(g => g.items.length || g.slug === 'sobremesas' || g.slug === 'bebidas');
+  }
+  function comboInfo() {
+    const st = S.settings; const price = Number(String(st.combo_price || '').replace(',', '.'));
+    const extra = S.products.find(p => p.slug === st.combo_product_slug);
+    return price > 0 && extra && st.combo_size_slug ? { price, label: st.combo_label || 'Combo', size: st.combo_size_slug, extra } : null;
+  }
+  function comboBanner() {
+    const c = comboInfo(); if (!c) return '';
+    return `<div class="combo-banner"><span class="combo-fire" aria-hidden="true">🔥</span><div><b>${esc(c.label)}</b><small>por ${brl(c.price)} — o desconto entra sozinho no carrinho</small></div></div>`;
+  }
   function renderCatalog() {
-    const groups = S.categories.map(c => ({ ...c, items: S.products.filter(p => Number(p.category_id) === Number(c.id)) })).filter(g => g.items.length);
-    const orphans = S.products.filter(p => !groups.some(g => g.items.includes(p)));
-    if (orphans.length) groups.push({ id: 0, name: 'Outros', slug: 'outros', items: orphans });
+    const groups = tabs();
     if (!groups.length) { $('#catalog').innerHTML = '<p class="empty">Cardápio em atualização. Chame no WhatsApp!</p>'; return; }
+    if (!groups.some(g => g.slug === S.tab)) S.tab = (groups.find(g => g.items.length) || groups[0]).slug;
     $('#cats').classList.toggle('hidden', groups.length < 2);
-    $('#cats').innerHTML = groups.map(g => `<a href="#cat-${esc(g.slug)}">${esc(g.name)}</a>`).join('');
+    $('#cats').innerHTML = groups.map(g => `<button type="button" role="tab" class="tab" data-tab="${esc(g.slug)}" aria-selected="${g.slug === S.tab}">${TAB_ICON[g.slug] || '🍽️'} ${esc(g.name)}${g.items.length ? ` <small>${g.items.length}</small>` : ''}</button>`).join('');
+    const g = groups.find(x => x.slug === S.tab);
+    const pizzaTab = g.items.some(isPizza);
+    $('#pizzaControls').classList.toggle('hidden', !pizzaTab);
+    $('#halfHint').classList.toggle('hidden', !pizzaTab || S.mode !== 'half');
     const halfOn = S.mode === 'half';
-    $('#catalog').innerHTML = groups.map(g => `<h2 class="sec-title" id="cat-${esc(g.slug)}">${g.slug === 'pizzas' ? '2. Sabor' : esc(g.name)}</h2><div class="list">${g.items.map(p => card(p, halfOn)).join('')}</div>`).join('');
+    const title = pizzaTab ? '2. Sabor' : esc(g.name);
+    const banner = (pizzaTab || g.slug === 'bebidas') ? comboBanner() : '';
+    $('#catalog').innerHTML = `<h2 class="sec-title" id="cat-${esc(g.slug)}">${title}</h2>${banner}` + (g.items.length
+      ? `<div class="list">${g.items.map(p => card(p, halfOn)).join('')}</div>`
+      : `<div class="empty-tab"><span aria-hidden="true">${TAB_ICON[g.slug] || '🍽️'}</span><b>Em breve!</b><p>Estamos preparando novidades de ${esc(g.name.toLowerCase())}. Enquanto isso, pergunte pelo WhatsApp.</p></div>`);
   }
   function card(p, halfOn) {
-    const img = p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" width="120" height="100">` : '<div class="ph" aria-hidden="true">🍕</div>';
+    const icon = TAB_ICON[p.category_slug] || '🍽️';
+    const img = p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" width="120" height="100"${isPizza(p) ? '' : ' class="contain"'}>` : `<div class="ph" aria-hidden="true">${icon}</div>`;
     const inCart = S.cart.filter(l => l.flavors.includes(Number(p.id))).reduce((a, l) => a + l.qty, 0);
     let buy;
     if (isPizza(p)) {
@@ -142,7 +174,9 @@
       const label = !s ? 'Indisponível' : halfable ? (Number(S.halfFirst) === Number(p.id) ? '✓ 1º sabor' : S.halfFirst ? '+ 2º sabor' : 'Escolher ½') : '+ Adicionar';
       buy = `<div class="row"><span class="price">${s ? brl(s.price) : '—'}<small>${s ? esc(splitSize(s.name)[0]) : 'neste tamanho'}</small></span><button type="button" class="add" data-add="${p.id}" ${s ? '' : 'disabled'} aria-label="${esc(label + ' ' + p.name)}">${label}${inCart ? ` · ${inCart}` : ''}</button></div>`;
     } else {
-      buy = `<div class="chips">${p.sizes.map(s => `<button type="button" class="chip" data-add="${p.id}" data-size="${esc(s.slug)}">${p.sizes.length > 1 ? esc(s.name) + ' · ' : '+ '}${brl(s.price)}</button>`).join('')}</div>`;
+      buy = p.sizes.length === 1
+        ? `<div class="row"><span class="price">${brl(p.sizes[0].price)}</span><button type="button" class="add" data-add="${p.id}" data-size="${esc(p.sizes[0].slug)}" aria-label="Adicionar ${esc(p.name)}">+ Adicionar${inCart ? ` · ${inCart}` : ''}</button></div>`
+        : `<div class="chips">${p.sizes.map(s => `<button type="button" class="chip" data-add="${p.id}" data-size="${esc(s.slug)}">${esc(s.name)} · ${brl(s.price)}</button>`).join('')}</div>`;
     }
     return `<article class="item${Number(S.halfFirst) === Number(p.id) ? ' picked' : ''}">${img}<div><h3>${esc(p.name)}${Number(p.featured) ? '<span class="tag">TOP</span>' : ''}</h3><p>${esc(p.description || '')}</p>${buy}</div></article>`;
   }
@@ -175,10 +209,25 @@
   }
   const saveCart = () => store.set('cart', S.cart);
   const subtotal = () => S.cart.reduce((a, l) => a + linePrice(l) * l.qty, 0);
+  /* Mesmo cálculo do servidor: cada par pizza do tamanho do combo + produto do combo sai pelo preço do combo */
+  function comboDiscount() {
+    const c = comboInfo(); if (!c) return { value: 0, n: 0 };
+    const pizzas = [], extras = [];
+    S.cart.forEach(l => {
+      const p = product(l.flavors[0]);
+      if (isPizza(p) && l.size === c.size) for (let i = 0; i < l.qty; i++) pizzas.push(linePrice(l));
+      if (l.flavors.length === 1 && Number(l.flavors[0]) === Number(c.extra.id)) for (let i = 0; i < l.qty; i++) extras.push(linePrice(l));
+    });
+    pizzas.sort((a, b) => b - a); extras.sort((a, b) => b - a);
+    const n = Math.min(pizzas.length, extras.length); let v = 0;
+    for (let i = 0; i < n; i++) v += Math.max(0, pizzas[i] + extras[i] - c.price);
+    return { value: Math.round(v * 100) / 100, n, label: c.label };
+  }
+  const itemsTotal = () => subtotal() - comboDiscount().value;
 
   function renderCart() {
     const n = S.cart.reduce((a, l) => a + l.qty, 0);
-    $('#cartCount').textContent = n; $('#cartTopCount').textContent = n; $('#cartTot').textContent = brl(subtotal());
+    $('#cartCount').textContent = n; $('#cartTopCount').textContent = n; $('#cartTot').textContent = brl(itemsTotal());
     $('#cartbar').classList.toggle('off', !n);
     $('#cartItems').innerHTML = n ? S.cart.map((l, i) => {
       const [nm, sz] = lineName(l); const p = product(l.flavors[0]);
@@ -191,7 +240,8 @@
   /* Resumo fixo na lateral (computador) */
   function renderDesk(n) {
     $('#deskItems').innerHTML = n ? S.cart.map((l, i) => { const [nm, sz] = lineName(l); return `<div class="di"><div><b>${esc(nm)}</b><small>${esc(splitSize(sz)[0])}${sz ? ' · ' : ''}${brl(linePrice(l))}</small></div><div class="stepper"><button type="button" data-d="-1" data-i="${i}" aria-label="Diminuir">−</button><span>${l.qty}</span><button type="button" data-d="1" data-i="${i}" aria-label="Aumentar">+</button></div></div>`; }).join('') : '<p class="desk-empty">Escolha o tamanho e os sabores ao lado. 🍕</p>';
-    $('#deskSum').innerHTML = n ? `<div><span>Subtotal</span><b>${brl(subtotal())}</b></div><small>Entrega calculada na finalização</small>` : '';
+    const cd = comboDiscount();
+    $('#deskSum').innerHTML = n ? `${cd.value ? `<p class="combo-line">🔥 ${cd.n}x ${esc(cd.label)}: −${brl(cd.value)}</p>` : ''}<div><span>Subtotal</span><b>${brl(itemsTotal())}</b></div><small>Entrega calculada na finalização</small>` : '';
     $('#deskGo').disabled = !n || !flag('store_open');
   }
 
@@ -211,7 +261,8 @@
       else if (typed) { feeTxt = 'a confirmar'; $('#feeMsg').textContent = S.settings.delivery_unlisted === 'reject' ? 'Ainda não entregamos nesse bairro. Você pode retirar no local.' : 'A taxa de entrega do seu bairro será confirmada pela loja no WhatsApp.'; }
       else { feeTxt = 'informe o bairro'; $('#feeMsg').textContent = ''; }
     } else { feeTxt = 'Retirada'; }
-    $('#sum').innerHTML = `<div><span>Subtotal</span><span>${brl(sub)}</span></div><div><span>Entrega</span><span>${esc(feeTxt)}</span></div><div class="tot"><span>Total</span><b>${brl(sub + fee)}</b></div>`;
+    const cd = comboDiscount();
+    $('#sum').innerHTML = `<div><span>Subtotal</span><span>${brl(sub)}</span></div>${cd.value ? `<div class="combo-line"><span>🔥 ${cd.n}x ${esc(cd.label)}</span><span>−${brl(cd.value)}</span></div>` : ''}<div><span>Entrega</span><span>${esc(feeTxt)}</span></div><div class="tot"><span>Total</span><b>${brl(sub - cd.value + fee)}</b></div>`;
   }
 
   /* ---------- Painel ---------- */
@@ -279,7 +330,7 @@
     const lines = order ? order.items.map(i => `• ${i.quantity}x ${i.name} – ${brl(i.line_total)}`) : S.cart.map(l => { const [nm, sz] = lineName(l); return `• ${l.qty}x ${nm}${sz ? ' (' + sz + ')' : ''} – ${brl(linePrice(l) * l.qty)}`; });
     let m = `🍕 *PEDIDO${order ? ' #' + order.id + ' (código ' + order.code + ')' : ''} – ${(S.settings.store_name || 'PIZZA CATEDRAL').toUpperCase()}*\n\n${lines.join('\n')}\n`;
     if (order) { m += `\nSubtotal: ${brl(order.subtotal)}`; if (order.discount) m += `\nDesconto: -${brl(order.discount)}`; m += `\nEntrega: ${order.fulfillment === 'pickup' ? 'retirada' : order.fee_pending ? 'a confirmar' : brl(order.delivery_fee)}\n*Total: ${brl(order.total)}*`; }
-    else m += `\n*Total dos itens: ${brl(subtotal())}*`;
+    else { const cd = comboDiscount(); if (cd.value) m += `\n${cd.n}x ${cd.label}: -${brl(cd.value)}`; m += `\n*Total dos itens: ${brl(itemsTotal())}*`; }
     m += `\n\n👤 ${d.name} · ${d.phone}`;
     if (d.fulfillment === 'pickup') m += '\n🏠 Retirada no local';
     else { const a = d.address; m += `\n📍 ${a.street}, ${a.number}${a.complement ? ' – ' + a.complement : ''} – ${a.neighborhood}${a.reference ? ' (ref.: ' + a.reference + ')' : ''}`; }
@@ -301,7 +352,7 @@
       ${order.fee_pending ? '<p>A taxa de entrega do seu bairro será confirmada pela loja.</p>' : order.area ? `<p>Previsão: ${order.area.estimated_min}–${order.area.estimated_max} min</p>` : ''}
       <div id="trackBox">${timeline(order.status, order.fulfillment)}</div>
       <div class="items">${order.items.map(i => `<div><span>${i.quantity}x ${esc(i.name)}</span><span>${brl(i.line_total)}</span></div>`).join('')}
-        ${order.discount ? `<div><span>Desconto</span><span>−${brl(order.discount)}</span></div>` : ''}
+        ${order.discount ? `<div><span>${order.combos ? 'Desconto (combo' + (order.discount > order.combo_discount ? ' + cupom' : '') + ')' : 'Desconto'}</span><span>−${brl(order.discount)}</span></div>` : ''}
         <div><span>Entrega</span><span>${order.fulfillment === 'pickup' ? 'Retirada' : order.fee_pending ? 'a confirmar' : brl(order.delivery_fee)}</span></div>
         <div><b>Total</b><b>${brl(order.total)}</b></div></div>
       <a class="wa-btn" id="waDone" href="#">💬 Enviar comprovante no WhatsApp</a>
@@ -332,6 +383,7 @@
     const t = e.target.closest('button, a'); if (!t) return;
     if (t.matches('[data-size]') && t.classList.contains('size')) { S.size = t.dataset.size; store.set('size', S.size); renderSizes(); renderCatalog(); return; }
     if (t.matches('[data-mode]')) { setMode(t.dataset.mode); return; }
+    if (t.matches('[data-tab]')) { S.tab = t.dataset.tab; renderCatalog(); const hero = $('.hero'); const y = hero.offsetTop + hero.offsetHeight - 60; if (window.scrollY > y) window.scrollTo({ top: y, behavior: 'smooth' }); return; }
     if (t.matches('[data-add]')) { onAdd(t); return; }
     if (t.matches('[data-close]')) { closePanel(); return; }
     if (t.matches('#cartItems [data-d], #deskItems [data-d]')) { const l = S.cart[+t.dataset.i]; l.qty += +t.dataset.d; if (l.qty <= 0) S.cart.splice(+t.dataset.i, 1); saveCart(); renderCart(); renderCatalog(); }

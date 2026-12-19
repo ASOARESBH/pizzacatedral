@@ -64,7 +64,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/store.css?v=3">
+<link rel="stylesheet" href="css/store.css?v=4">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -97,6 +97,8 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 
 <div class="sizes-bar" id="sizesBar">
   <div class="wrap">
+    <nav class="cats hidden" id="cats" role="tablist" aria-label="Cardápio"></nav>
+    <div id="pizzaControls">
     <div class="sizes-head">
       <p class="step">1. Tamanho</p>
       <div class="mode" role="group" aria-label="Tipo de pizza">
@@ -105,13 +107,13 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
       </div>
     </div>
     <div class="sizes" id="sizes" role="group" aria-label="Tamanho da pizza"></div>
+    </div>
   </div>
 </div>
 
 <div class="wrap layout">
 <main id="cardapio">
   <div class="half-hint hidden" id="halfHint" role="status"></div>
-  <nav class="cats hidden" id="cats" aria-label="Categorias"></nav>
   <div id="catalog"><p class="loading">Carregando cardápio…</p></div>
 
   <section class="info" aria-label="Contato e endereço">
@@ -210,6 +212,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=3"></script>
+<script src="js/store.js?v=4"></script>
 </body>
 </html>

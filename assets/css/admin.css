@@ -52,3 +52,4 @@ ul.plain a{color:var(--navy);font-weight:700}
 .secret-box p{margin:0 0 8px}
 .secret-box code{display:block;margin-top:4px;word-break:break-all;user-select:all}
 .switch-none{grid-column:1/-1}
+.cr-main small.slug{color:#a0a7b8;font-size:10px;margin-top:-4px}

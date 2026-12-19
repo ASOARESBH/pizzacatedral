@@ -15,6 +15,7 @@ const STORE_PUBLIC_SETTINGS = [
     'store_name', 'tagline', 'whatsapp', 'phone_display', 'address', 'city', 'instagram', 'ifood_url',
     'promo_title', 'promo_subtitle', 'promo_note', 'store_open', 'closed_message', 'opening_hours',
     'pickup_enabled', 'delivery_unlisted', 'order_minimum', 'currency', 'logo_url', 'theme_color',
+    'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug',
 ];
 
 function store_routes(array $segments): never {
@@ -87,7 +88,7 @@ function store_find_area(string $neighborhood, string $cep): ?array {
 /** Monta os itens com preços oficiais. Pizza meio a meio cobra o maior preço entre os sabores. */
 function store_build_items(PDO $pdo, array $items): array {
     if (!$items || count($items) > 40) fail('O pedido precisa ter de 1 a 40 itens.', 422);
-    $sizeStmt = $pdo->prepare('SELECT ps.id size_id, ps.name size_name, ps.slug size_slug, ps.price, p.id product_id, p.name product_name FROM product_sizes ps JOIN products p ON p.id=ps.product_id AND p.tenant_id=ps.tenant_id WHERE p.tenant_id=? AND p.id=? AND p.active=1 AND p.available=1 AND ps.active=1 AND (ps.slug=? OR ps.id=?) LIMIT 1');
+    $sizeStmt = $pdo->prepare('SELECT ps.id size_id, ps.name size_name, ps.slug size_slug, ps.price, p.id product_id, p.name product_name, p.slug product_slug, (SELECT c.slug FROM categories c WHERE c.id=p.category_id) category_slug FROM product_sizes ps JOIN products p ON p.id=ps.product_id AND p.tenant_id=ps.tenant_id WHERE p.tenant_id=? AND p.id=? AND p.active=1 AND p.available=1 AND ps.active=1 AND (ps.slug=? OR ps.id=?) LIMIT 1');
     $result = []; $subtotal = 0.0;
     foreach ($items as $item) {
         if (!is_array($item)) fail('Item inválido.', 422);
@@ -112,9 +113,29 @@ function store_build_items(PDO $pdo, array $items): array {
         $name .= ' (' . $parts[0]['size_name'] . ')';
         $line = money($unit * $qty);
         $subtotal += $line;
-        $result[] = ['product_id' => (int)$parts[0]['product_id'], 'size_id' => (int)$parts[0]['size_id'], 'name' => $name, 'quantity' => $qty, 'unit_price' => $unit, 'line_total' => $line];
+        $result[] = ['product_id' => (int)$parts[0]['product_id'], 'size_id' => (int)$parts[0]['size_id'], 'name' => $name, 'quantity' => $qty, 'unit_price' => $unit, 'line_total' => $line,
+            'size_slug' => $parts[0]['size_slug'], 'product_slug' => count($parts) === 1 ? $parts[0]['product_slug'] : '', 'is_pizza' => $parts[0]['category_slug'] === 'pizzas'];
     }
     return [$result, money($subtotal)];
+}
+
+/**
+ * Combo da loja (configurações combo_*): cada par "pizza do tamanho X + produto Y" sai pelo preço do combo.
+ * Ex.: Pizza Grande + Coca-Cola 2 L por R$ 63,00. Devolve [desconto, quantidade de combos].
+ */
+function store_combo_discount(array $items, array $settings): array {
+    $price = money(str_replace(',', '.', (string)($settings['combo_price'] ?? '')));
+    $size = (string)($settings['combo_size_slug'] ?? ''); $prod = (string)($settings['combo_product_slug'] ?? '');
+    if ($price <= 0 || $size === '' || $prod === '') return [0.0, 0];
+    $pizzas = []; $extras = [];
+    foreach ($items as $it) {
+        if (!empty($it['is_pizza']) && $it['size_slug'] === $size) for ($i = 0; $i < $it['quantity']; $i++) $pizzas[] = (float)$it['unit_price'];
+        if (($it['product_slug'] ?? '') === $prod) for ($i = 0; $i < $it['quantity']; $i++) $extras[] = (float)$it['unit_price'];
+    }
+    rsort($pizzas); rsort($extras);
+    $n = min(count($pizzas), count($extras)); $discount = 0.0;
+    for ($i = 0; $i < $n; $i++) $discount += max(0, $pizzas[$i] + $extras[$i] - $price);
+    return [money($discount), $n];
 }
 
 function store_checkout(array $data): never {
@@ -169,9 +190,13 @@ function store_checkout(array $data): never {
         $discount = calculate_discount($coupon, $subtotal);
         if ($discount <= 0) fail('Esse cupom exige pedido mínimo de ' . number_format((float)$coupon['minimum_order'], 2, ',', '.') . '.', 422, ['field' => 'coupon_code']);
     }
+    $couponDiscount = $discount;
+    [$comboDiscount, $combos] = store_combo_discount($items, $settings);
+    $discount = money($discount + $comboDiscount);
     $total = max(0, money($subtotal - $discount + $deliveryFee));
 
     $notes = [];
+    if ($combos) $notes[] = $combos . 'x ' . ($settings['combo_label'] ?: 'Combo') . ' (-R$ ' . number_format($comboDiscount, 2, ',', '.') . ')';
     $notes[] = $fulfillment === 'pickup' ? 'RETIRADA NO LOCAL' : 'ENTREGA';
     if ($feePending) $notes[] = 'Taxa de entrega a confirmar (bairro não cadastrado)';
     if ($changeFor) $notes[] = 'Troco para R$ ' . number_format($changeFor, 2, ',', '.');
@@ -214,7 +239,7 @@ function store_checkout(array $data): never {
         $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $orderId, $payment, 'pending', $total, now_utc(), now_utc()]);
         if ($coupon) {
             $pdo->prepare('UPDATE coupons SET usage_count=usage_count+1, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $coupon['id'], tid()]);
-            $pdo->prepare('INSERT INTO coupon_redemptions(tenant_id,coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $coupon['id'], $orderId, $customerId, $discount, now_utc()]);
+            $pdo->prepare('INSERT INTO coupon_redemptions(tenant_id,coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $coupon['id'], $orderId, $customerId, $couponDiscount, now_utc()]);
         }
         $pdo->prepare('UPDATE customers SET total_orders=total_orders+1,last_order_at=?,updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), now_utc(), $customerId, tid()]);
         $pdo->commit();
@@ -225,7 +250,7 @@ function store_checkout(array $data): never {
     log_debug('store', 'Pedido criado pela loja', ['order_id' => $orderId, 'items' => count($items)]);
     ok([
         'id' => $orderId, 'code' => $code, 'status' => 'received', 'items' => $items,
-        'subtotal' => $subtotal, 'discount' => $discount, 'delivery_fee' => $deliveryFee, 'fee_pending' => $feePending,
+        'subtotal' => $subtotal, 'discount' => $discount, 'combo_discount' => $comboDiscount, 'combos' => $combos, 'delivery_fee' => $deliveryFee, 'fee_pending' => $feePending,
         'total' => $total, 'fulfillment' => $fulfillment,
         'area' => $area ? ['name' => $area['name'], 'estimated_min' => (int)$area['estimated_min'], 'estimated_max' => (int)$area['estimated_max']] : null,
     ], 201);

@@ -402,9 +402,9 @@ function admin_bulk_price(): never {
 
 function admin_settings(): never {
     require_permission('admin.manage');
-    if (method() === 'GET') ok(array_diff_key(store_settings(), array_flip(MP_SECRET_KEYS)));
+    if (method() === 'GET') ok(array_diff_key(store_settings(), array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])));
     if (method() !== 'PUT' && method() !== 'POST') fail('Método não suportado.', 405);
-    $d = array_diff_key(request_json(), array_flip(MP_SECRET_KEYS)); // segredos só pela tela do Mercado Pago
+    $d = array_diff_key(request_json(), array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])); // segredos só pelas telas de integração
     $pdo = db(); $before = store_settings();
     $sel = $pdo->prepare('SELECT id FROM settings WHERE tenant_id=? AND setting_key=?');
     $upd = $pdo->prepare('UPDATE settings SET setting_value=?, updated_at=? WHERE tenant_id=? AND setting_key=?');

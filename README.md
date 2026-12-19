@@ -7,6 +7,7 @@ E-commerce de pizzaria no modelo "site + painel" (como o WordPress), **multi-ten
 | `/` (raiz, `index.php`) | Loja virtual da loja dona do domínio, pronta para celular e computador: cardápio, meio a meio, carrinho, entrega/retirada, pagamento e acompanhamento |
 | `/painel/` | Painel da loja (login dos usuários **daquela** loja). `/admin` e `/wp-admin` redirecionam para cá |
 | `/plataforma/` | Painel do administrador da plataforma: cria lojas, domínios, 1º usuário, suspende/ativa, gera credenciais (pode ser restrito a um domínio com `PLATFORM_DOMAINS`) |
+| `/entregadores/` | Plataforma do entregador (celular): cadastro, código por e-mail, turno online, entregas liberadas, aceite, rota no Google Maps/Waze e TMA |
 | `/?pedido=CODIGO` | Acompanhamento do pedido |
 | `/cardapio.html` | Link antigo — redireciona para a loja |
 
@@ -49,7 +50,10 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 | **Integrações → Mercado Pago** | Access Token, Public Key e assinatura secreta do webhook (segredos mascarados), Pix e/ou cartão, parcelas máximas, validade do Pix, nome na fatura, formas de pagamento na entrega, teste de conexão e URL de notificações para colar no Mercado Pago |
 | **Taxa de entrega** | Por bairro ou **por distância**: ponto de saída da sede (link do Google Maps, coordenadas ou endereço), ida e volta ou só ida, valor do km, taxa mínima, raio máximo, entrega grátis acima de um valor, **níveis de R$/km por quantidade de entregas** (do cliente ou da loja no dia) e simulador. Fallback: distância → bairro → "a confirmar"/recusar |
 | **Áreas de delivery** | Taxa, pedido mínimo e prazo por bairro (ou prefixo de CEP) — também é o fallback do cálculo por distância |
-| Categorias, Cupons, Clientes, Entregadores, Estoque, Relatórios, Auditoria | Módulos do ERP já existentes |
+| **Entregadores** | Cadastro (nome, CPF, celular, e-mail), habilitar/desabilitar, quem está online, forçar saída, resumo do dia (entregas, taxas, TMA), **turno** (dias, início, fim, antecedência) e **taxa do entregador** (taxa do pedido ou valor fixo) |
+| **Expedição** | Distribuição **manual** (vincular e liberar) ou **fila automática** (rodízio pela ordem de cadastro entre os online, preferindo quem está livre), liberação automática quando o pedido fica pronto, pedidos em rota com tempo correndo e entregues hoje com TMA |
+| **Integrações → E-mail** | Remetente e chave opcional do **Brevo** (sem ela usa o `mail()` da hospedagem) e envio de teste |
+| Categorias, Cupons, Clientes, Estoque, Relatórios, Auditoria | Módulos do ERP já existentes |
 
 ## Estrutura
 
@@ -65,6 +69,17 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 | `database/` | Schemas MySQL/SQLite e instalador com o cardápio de inauguração |
 | `assets/images/cardapio/` | Fotos dos sabores · `assets/uploads/` recebe as fotos enviadas pelo painel |
 | `scripts/`, `tests/`, `docs/`, `storage/` | Worker de webhooks e backup, testes, documentação, logs/backups (bloqueados na web) |
+
+## Plataforma dos entregadores (`/entregadores/`)
+
+1. A loja cadastra o entregador em **Entregadores** (nome, CPF, celular e e-mail) ou ele faz o **Novo cadastro** no link e a loja habilita.
+2. **Novo cadastro** (1º acesso): o sistema confere CPF, celular ou e-mail com o cadastro do painel e manda um **código de 6 números para o e-mail cadastrado** (não para o digitado). Validou, fica **online**.
+3. **Iniciar turno** (nos outros dias): digita o celular, recebe o código no e-mail e fica online. **Sair** deixa offline e sempre exige um novo código. Um aparelho por vez.
+4. **Turno:** com o horário ligado, só entra dentro dele (com a antecedência configurada). No fim do turno o entregador sai sozinho; quem está em rota sai depois de finalizar. Turnos que passam da meia-noite funcionam.
+5. **Entregas:** a expedição vincula (manual ou fila) e **libera**. Só então aparece no app: cliente, taxa a receber e valor a cobrar (com troco). O **endereço, o telefone e os botões do Google Maps e do Waze aparecem depois de aceitar**; o aceite marca o pedido como *Saiu para entrega* e começa o **TMA**, que termina em *Confirmar entrega*.
+6. Se o entregador sair sem aceitar, as entregas liberadas voltam para a expedição (e para a fila, no modo automático).
+
+As colunas e a tabela novas (`drivers.email/cpf/online…`, `deliveries.released_at/accepted_at/driver_fee…`, `driver_codes`) são criadas sozinhas na primeira chamada, também num banco MySQL já instalado.
 
 ## Instalação local (XAMPP ou PHP embutido)
 
@@ -96,13 +111,15 @@ Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `
 
 ```bash
 ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
-MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
-./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh
+MAIL_FAKE=1 MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
+./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh
 ```
 
 `tests/order_flow.sh` cobre a sequência do pedido e os campos ocultos/opcionais/obrigatórios.
 
 `tests/payments.sh` cobre o Mercado Pago com o servidor rodando em `MP_FAKE=1` (simulação, ignorada em produção): segredos protegidos, Pix + webhook assinado, cartão recusado/aprovado, limite de parcelas, troca para pagamento na entrega e baixa manual.
+
+`tests/drivers.sh` cobre a plataforma dos entregadores com `MAIL_FAKE=1` (e-mails gravados em `storage/logs/mail-outbox.json`, ignorado em produção): cadastro, código para o e-mail cadastrado, código errado/reutilizado, liberação, endereço só após o aceite, TMA, fila automática em rodízio, devolução ao sair e turno.
 
 `tests/delivery.sh` cobre CEP, localização da sede, km ida/volta, níveis, mínimo, raio, checkout e fallbacks; o servidor de teste roda com `GEO_FIXTURES=tests/fixtures/geo.json` (respostas simuladas das APIs, ignorado em produção).
 

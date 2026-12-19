@@ -212,11 +212,13 @@ function orders_route(?int $id, string $sub): never {
     if ($id && $sub === 'cancel' && method() === 'POST') transition_order($id, 'cancelled');
     if ($id && $sub === 'payment' && method() === 'POST') { current_user(true); admin_order_payment($id, request_json()); }
     if ($id && $sub === 'status' && method() === 'POST') { $d = request_json(); validate_required($d, ['status']); transition_order($id, safe_string($d['status'], 30)); }
+    if ($id && $sub === '' && method() === 'PUT') { current_user(true); admin_edit_order($id, request_json()); }
     if ($id && method() === 'GET') {
-        $stmt = db()->prepare('SELECT o.*,c.name customer_name,c.phone customer_phone,da.name delivery_area_name,d.name driver_name FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id LEFT JOIN delivery_areas da ON da.id=o.delivery_area_id AND da.tenant_id=o.tenant_id LEFT JOIN deliveries de ON de.order_id=o.id AND de.tenant_id=o.tenant_id LEFT JOIN drivers d ON d.id=de.driver_id AND d.tenant_id=o.tenant_id WHERE o.id=? AND o.tenant_id=?');
+        $stmt = db()->prepare('SELECT o.*,c.name customer_name,c.phone customer_phone,c.email customer_email,(SELECT cp.code FROM coupon_redemptions cr JOIN coupons cp ON cp.id=cr.coupon_id AND cp.tenant_id=cr.tenant_id WHERE cr.order_id=o.id AND cr.tenant_id=o.tenant_id LIMIT 1) coupon_code,da.name delivery_area_name,d.name driver_name FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id LEFT JOIN delivery_areas da ON da.id=o.delivery_area_id AND da.tenant_id=o.tenant_id LEFT JOIN deliveries de ON de.order_id=o.id AND de.tenant_id=o.tenant_id LEFT JOIN drivers d ON d.id=de.driver_id AND d.tenant_id=o.tenant_id WHERE o.id=? AND o.tenant_id=?');
         $stmt->execute([$id, tid()]); $order = $stmt->fetch(); if (!$order) fail('Pedido não encontrado.', 404);
         $i = db()->prepare('SELECT oi.*,p.name product_name,ps.name size_name FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN product_sizes ps ON ps.id=oi.size_id WHERE oi.order_id=? AND oi.tenant_id=?');
-        $i->execute([$id, tid()]); $order['items'] = $i->fetchAll(); ok($order);
+        $i->execute([$id, tid()]); $order['items'] = $i->fetchAll();
+        $order['edit_lock'] = order_edit_lock($order); $order['editable'] = $order['edit_lock'] === null; ok($order);
     }
     if (method() === 'GET') {
         [$page, $per, $offset] = pagination();

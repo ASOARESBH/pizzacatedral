@@ -30,7 +30,8 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 
 ## Como funciona a loja
 
-1. O cliente escolhe o tamanho (P/M/G), inteira ou **meio a meio** (cobra o maior preço entre os dois sabores) e adiciona ao carrinho.
+1. O cardápio é dividido em abas por categoria (**Pizzas**, **Bebidas**, **Sobremesas**; categoria vazia mostra "Em breve"). Nas pizzas o cliente escolhe o tamanho (P/M/G), inteira ou **meio a meio** (cobra o maior preço entre os dois sabores).
+   **Combo** configurável no painel (ex.: Pizza Grande + Coca-Cola 2 L por R$ 63,00): o desconto entra sozinho no carrinho e é recalculado pelo servidor.
 2. Na finalização informa nome, WhatsApp, entrega (bairro, rua, número…) ou retirada, forma de pagamento (Pix, cartão ou dinheiro com troco), cupom e observações.
 3. O servidor recalcula tudo: preço oficial de cada item, taxa do bairro (cadastrada em *Áreas de delivery*), pedido mínimo e cupom. Valores enviados pelo navegador são ignorados.
 4. O pedido entra no painel como **Recebido**, com aviso sonoro. O cliente recebe número e código, acompanha o status na loja e pode mandar o comprovante pelo WhatsApp.

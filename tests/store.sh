@@ -36,6 +36,17 @@ test "$(post bad.json '{"customer":{"name":"C","phone":"31977773333"},"fulfillme
 post o2.json '{"customer":{"name":"D","phone":"31977774444"},"fulfillment":"delivery","address":{"street":"Rua B","number":"2","neighborhood":"Bairro Novo"},"payment_method":"card","items":[{"flavors":[2],"size":"m"}]}' > /dev/null
 test "$(json "$TMP/o2.json" "d['data']['fee_pending']")" = True
 
+# bebidas e combo (Pizza Grande + Coca-Cola 2 L por 63,00): desconto calculado no servidor
+COKE="$(json "$TMP/boot.json" "[p['id'] for p in d['data']['products'] if p['slug']=='coca-cola-2l'][0]")"
+GUA="$(json "$TMP/boot.json" "[p['id'] for p in d['data']['products'] if p['slug']=='guarana-2l'][0]")"
+post cb1.json "{\"customer\":{\"name\":\"Combo\",\"phone\":\"31966660001\"},\"fulfillment\":\"pickup\",\"payment_method\":\"pix\",\"items\":[{\"flavors\":[2],\"size\":\"g\"},{\"flavors\":[$COKE],\"size\":\"un\"}]}" > /dev/null
+test "$(json "$TMP/cb1.json" "'%.2f'%d['data']['total']")" = 63.00
+post cb2.json "{\"customer\":{\"name\":\"Combo\",\"phone\":\"31966660001\"},\"fulfillment\":\"pickup\",\"payment_method\":\"pix\",\"items\":[{\"flavors\":[1,2],\"size\":\"g\",\"quantity\":2},{\"flavors\":[$COKE],\"size\":\"un\"},{\"flavors\":[$GUA],\"size\":\"un\"}]}" > /dev/null
+test "$(json "$TMP/cb2.json" "d['data']['combos']")" = 1                                  # só 1 Coca 2 L = 1 combo
+test "$(json "$TMP/cb2.json" "'%.2f'%d['data']['total']")" = 124.99                         # 2x49,99 + 15 + 12 - 1,99
+post cb3.json "{\"customer\":{\"name\":\"Combo\",\"phone\":\"31966660001\"},\"fulfillment\":\"pickup\",\"payment_method\":\"pix\",\"items\":[{\"flavors\":[2],\"size\":\"m\"},{\"flavors\":[$COKE],\"size\":\"un\"}]}" > /dev/null
+test "$(json "$TMP/cb3.json" "'%.2f'%d['data']['total']")" = 58.00                          # média não entra no combo
+
 # acompanhamento público
 curl -fsS "${BASE}store/track/${ORDER_CODE}" > "$TMP/t.json"
 test "$(json "$TMP/t.json" "d['data']['status']")" = received

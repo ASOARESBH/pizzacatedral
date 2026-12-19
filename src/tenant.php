@@ -81,6 +81,19 @@ const TENANT_TEMPLATE_PIZZAS = [
     ['Frango com Requeijão', 'frango-com-requeijao', 'Molho, muçarela, frango desfiado, requeijão cremoso e orégano.', 'frango-requeijao.jpg', 0],
 ];
 
+// Bebidas do cardápio de inauguração (nome, slug, descrição, imagem, preço)
+const TENANT_TEMPLATE_DRINKS = [
+    ['Coca-Cola 2 L', 'coca-cola-2l', 'Garrafa 2 litros, gelada.', 'cola-2l.jpg', 15.00],
+    ['Coca-Cola Zero 2 L', 'coca-cola-zero-2l', 'Garrafa 2 litros, gelada.', 'cola-zero-2l.jpg', 15.00],
+    ['Guaraná 2 L', 'guarana-2l', 'Garrafa 2 litros, gelada.', 'guarana-2l.jpg', 12.00],
+    ['Guarapan 2 L', 'guarapan-2l', 'Garrafa 2 litros, gelada.', 'guarapan-2l.jpg', 12.00],
+    ['Kuat 2 L', 'kuat-2l', 'Garrafa 2 litros, gelada.', '', 9.00],
+    ['Coca-Cola 1 L', 'coca-cola-1l', 'Garrafa individual 1 litro, gelada.', 'cola-2l.jpg', 10.00],
+    ['Coca-Cola Zero 600 ml', 'coca-cola-zero-600ml', 'Garrafa individual 600 ml, gelada.', 'cola-zero-2l.jpg', 10.00],
+    ['Coca-Cola lata', 'coca-cola-lata', 'Lata 350 ml, gelada.', 'cola-lata.jpg', 6.00],
+    ['Coca-Cola Zero lata', 'coca-cola-zero-lata', 'Lata 350 ml, gelada.', 'cola-zero-lata.jpg', 6.00],
+];
+
 /**
  * Cria uma loja completa: tenant, domínios, configurações, categorias, (opcional) cardápio modelo
  * e o primeiro usuário administrador. Devolve as credenciais em texto puro UMA única vez.
@@ -131,13 +144,18 @@ function provision_tenant(array $d): array {
                 $pid = (int)$pdo->lastInsertId();
                 foreach (TENANT_DEFAULT_SIZES as $o => $sz) $ss->execute([$tenantId, $pid, $sz[0], $sz[1], $sz[2], $o + 1, $now, $now]);
             }
+            $drinkCat = (int)$pdo->query('SELECT id FROM categories WHERE tenant_id=' . $tenantId . " AND slug='bebidas'")->fetchColumn();
+            foreach (TENANT_TEMPLATE_DRINKS as $i => $d2) {
+                $ps->execute([$tenantId, $drinkCat, $d2[0], $d2[1], $d2[2], $d2[3] ? 'assets/images/bebidas/' . $d2[3] : '', 0, $i + 1, $now, $now]);
+                $ss->execute([$tenantId, (int)$pdo->lastInsertId(), 'Unidade', 'un', $d2[4], 1, $now, $now]);
+            }
         }
 
         $settings = array_merge([
             'store_name' => $name, 'tagline' => '', 'city' => '', 'whatsapp' => '', 'phone' => '', 'phone_display' => '', 'address' => '',
             'instagram' => '', 'ifood_url' => '', 'logo_url' => 'assets/images/loja-padrao.svg', 'promo_title' => '', 'promo_subtitle' => '', 'promo_note' => '',
             'store_open' => '1', 'closed_message' => 'Estamos fechados no momento. Volte mais tarde!', 'opening_hours' => '',
-            'pickup_enabled' => '1', 'delivery_unlisted' => 'accept', 'order_minimum' => '0', 'currency' => 'BRL', 'theme_color' => '#7a0d0d',
+            'pickup_enabled' => '1', 'delivery_unlisted' => 'accept', 'combo_label' => '', 'combo_price' => '', 'combo_size_slug' => 'g', 'combo_product_slug' => '', 'order_minimum' => '0', 'currency' => 'BRL', 'theme_color' => '#7a0d0d',
         ], array_map('strval', (array)($d['settings'] ?? [])));
         $st = $pdo->prepare('INSERT INTO settings(tenant_id,setting_key,setting_value,is_public,updated_at) VALUES(?,?,?,?,?)');
         foreach ($settings as $k => $v) $st->execute([$tenantId, $k, safe_string($v, 1000), in_array($k, STORE_PUBLIC_SETTINGS, true) ? 1 : 0, $now]);

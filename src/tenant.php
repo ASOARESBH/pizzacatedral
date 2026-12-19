@@ -30,7 +30,7 @@ function tenant_find_by_slug(string $slug): ?array {
     return $s->fetch() ?: null;
 }
 
-/** Loja da requisição atual. Em desenvolvimento (localhost) usa DEFAULT_TENANT. */
+/** Loja da requisição atual; domínio não cadastrado usa a loja principal (DEFAULT_TENANT). */
 function current_tenant(bool $required = true): ?array {
     if (array_key_exists('tenant', $GLOBALS['__tenant_ctx'] ?? [])) {
         $t = $GLOBALS['__tenant_ctx']['tenant'];
@@ -42,8 +42,8 @@ function current_tenant(bool $required = true): ?array {
         } else {
             $host = request_host();
             $t = tenant_find_by_domain($host);
-            $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1', ''], true) || str_ends_with($host, '.localhost') || str_ends_with($host, '.test');
-            if (!$t && ($isLocal || env_value('APP_ENV', 'development') !== 'production')) {
+            // Domínio não cadastrado (ex.: alias, IP, endereço temporário da hospedagem) abre a loja principal.
+            if (!$t) {
                 $slug = (string)env_value('DEFAULT_TENANT', '');
                 if ($slug !== '') $t = tenant_find_by_slug($slug);
             }

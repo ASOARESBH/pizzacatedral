@@ -6,18 +6,31 @@ declare(strict_types=1);
  */
 require_once __DIR__ . '/src/bootstrap.php';
 
-$tenant = null; $data = null;
-try { $tenant = current_tenant(false); } catch (Throwable $e) { $tenant = null; }
-if (!$tenant || $tenant['status'] !== 'active') {
+$tenant = null; $data = null; $offline = false;
+try {
+    $tenant = current_tenant(false);
+    if ($tenant && $tenant['status'] === 'active') $data = store_bootstrap_data();
+} catch (Throwable $e) {
+    // Banco fora do ar ou sistema ainda não instalado: a loja abre mesmo assim, em modo contingência
+    // (cardápio padrão embutido em js/store.js e pedidos pelo WhatsApp).
+    $offline = true; $tenant = null;
+    error_log('[loja] modo contingência: ' . $e->getMessage());
+}
+if (!$offline && (!$tenant || $tenant['status'] !== 'active')) {
     http_response_code($tenant ? 503 : 404);
     $msg = $tenant ? 'Esta loja está temporariamente indisponível.' : 'Nenhuma loja está configurada para este endereço.';
     echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>' . htmlspecialchars($tenant['name'] ?? 'Loja não encontrada') . '</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f7fb;color:#202332;text-align:center;padding:20px}</style></head><body><div><h1>' . htmlspecialchars($tenant['name'] ?? 'Loja não encontrada') . '</h1><p>' . $msg . '</p></div></body></html>';
     exit;
 }
-$data = store_bootstrap_data();
+if ($offline) {
+    // Dados mínimos da loja principal para montar o HTML; o cardápio vem do js/store.js.
+    $data = ['settings' => ['store_name' => 'Pizza Catedral', 'tagline' => 'Sabor Divino!', 'logo_url' => 'assets/images/logo.jpg', 'whatsapp' => '5531982573496', 'phone_display' => '(31) 98257-3496',
+        'address' => 'Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH', 'city' => 'Belo Horizonte - MG', 'instagram' => 'pizzacatedralbh',
+        'promo_title' => 'Preço promocional de inauguração', 'promo_subtitle' => 'Qualquer sabor', 'promo_note' => 'Preços promocionais por tempo limitado.'], 'products' => []];
+}
 $st = $data['settings'];
 $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
-$name = $st['store_name'] ?? $tenant['name'];
+$name = $st['store_name'] ?? ($tenant['name'] ?? 'Pizza Catedral');
 $tagline = $st['tagline'] ?? '';
 $logo = ($st['logo_url'] ?? '') ?: 'assets/images/loja-padrao.svg';
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' ? 'https' : 'http';
@@ -27,7 +40,7 @@ $url = $scheme . '://' . $host . $base . '/';
 $abs = fn($p) => preg_match('#^https?://#', $p) ? $p : $url . ltrim($p, '/');
 $prices = [];
 foreach ($data['products'] as $p) foreach ($p['sizes'] as $sz) $prices[] = (float)$sz['price'];
-$from = $prices ? 'A partir de R$ ' . number_format(min($prices), 2, ',', '.') . '. ' : '';
+$from = $prices ? 'A partir de R$ ' . number_format(min($prices), 2, ',', '.') . '. ' : ($offline ? 'A partir de R$ 35,00. ' : '');
 $desc = trim(($st['promo_title'] ?? '') . ' ' . ($st['promo_subtitle'] ?? '')) ?: 'Peça online com entrega ou retirada.';
 $description = "Peça online na $name" . (($st['address'] ?? '') ? ' – ' . $st['address'] : '') . ". $from$desc";
 $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['theme_color'] : '#7a0d0d';
@@ -53,7 +66,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/store.css?v=3">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
-<script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
+<?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
 <body>
 <a class="skip" href="#cardapio">Pular para o cardápio</a>

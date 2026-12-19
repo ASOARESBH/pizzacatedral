@@ -34,6 +34,7 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
    **Combo** configurável no painel (ex.: Pizza Grande + Coca-Cola 2 L por R$ 63,00): o desconto entra sozinho no carrinho e é recalculado pelo servidor.
 2. Na finalização informa nome, WhatsApp, entrega (bairro, rua, número…) ou retirada, forma de pagamento (Pix, cartão ou dinheiro com troco), cupom e observações.
 3. O servidor recalcula tudo: preço oficial de cada item, taxa do bairro (cadastrada em *Áreas de delivery*), pedido mínimo e cupom. Valores enviados pelo navegador são ignorados.
+   **Entrega:** o cliente digita o CEP e o endereço é preenchido sozinho (ViaCEP, com BrasilAPI e AwesomeAPI de reserva). Com o número, a loja mostra a taxa na hora.
 4. O pedido entra no painel como **Recebido**, com aviso sonoro. O cliente recebe número e código, acompanha o status na loja e pode mandar o comprovante pelo WhatsApp.
 5. Se a API estiver fora do ar, a loja mostra o cardápio de contingência e envia o pedido direto pelo WhatsApp da loja.
 
@@ -44,7 +45,8 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 | **Cardápio e preços** | Produtos com foto (upload), descrição, tamanhos e preços; pausar/ativar; "preço único por tamanho" para promoções do tipo *qualquer sabor* |
 | **Configurações da loja** | Abrir/fechar a loja, horário, nome, slogan, faixa de promoção, WhatsApp que recebe pedidos, endereço, Instagram, retirada, regra para bairro sem taxa, pedido mínimo |
 | **Pedidos / Cozinha / Expedição** | Detalhe do pedido (itens, endereço, troco, observações), mudança de status, impressão, atribuição de entregador |
-| **Áreas de delivery** | Taxa, pedido mínimo e prazo por bairro (ou prefixo de CEP) |
+| **Taxa de entrega** | Por bairro ou **por distância**: ponto de saída da sede (link do Google Maps, coordenadas ou endereço), ida e volta ou só ida, valor do km, taxa mínima, raio máximo, entrega grátis acima de um valor, **níveis de R$/km por quantidade de entregas** (do cliente ou da loja no dia) e simulador. Fallback: distância → bairro → "a confirmar"/recusar |
+| **Áreas de delivery** | Taxa, pedido mínimo e prazo por bairro (ou prefixo de CEP) — também é o fallback do cálculo por distância |
 | Categorias, Cupons, Clientes, Entregadores, Estoque, Relatórios, Auditoria | Módulos do ERP já existentes |
 
 ## Estrutura
@@ -92,9 +94,11 @@ Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `
 
 ```bash
 ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
-php -S 127.0.0.1:8080 -t . &
-./tests/smoke.sh && ./tests/store.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh
+GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
+./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh
 ```
+
+`tests/delivery.sh` cobre CEP, localização da sede, km ida/volta, níveis, mínimo, raio, checkout e fallbacks; o servidor de teste roda com `GEO_FIXTURES=tests/fixtures/geo.json` (respostas simuladas das APIs, ignorado em produção).
 
 `tests/tenancy.sh` cria uma segunda loja pela API da plataforma e confere o isolamento: vitrine por domínio, login e sessão por loja, cardápio, pedidos, rastreio, chaves de API e suspensão.
 
@@ -103,6 +107,10 @@ php -S 127.0.0.1:8080 -t . &
 ## API
 
 Contrato em [`docs/openapi.yaml`](docs/openapi.yaml). Todas as rotas respondem pela loja do domínio da requisição. A loja usa as rotas públicas `GET store/bootstrap`, `POST store/checkout` e `GET store/track/{codigo}` (rate limit por IP). Integrações externas continuam com `X-API-Key`/Bearer nas rotas `orders`, `customers`, `coupons`, `delivery` etc.; o painel usa sessão + CSRF + RBAC.
+
+## Serviços externos gratuitos (entrega)
+
+Chamados só pelo servidor, com timeout curto e cache em `storage/cache/geo` (30–60 dias): ViaCEP, BrasilAPI e AwesomeAPI (CEP e coordenadas do CEP), Nominatim/OpenStreetMap (coordenadas do endereço com número; uso moderado, com cache) e OSRM público (distância pelas ruas; se falhar, linha reta × fator de estrada). Links curtos do Google Maps são seguidos pelo servidor apenas em domínios do Google. Nenhuma chave de API é necessária.
 
 ## Segurança
 

@@ -91,6 +91,7 @@ try {
             if ($action === 'settings') admin_settings();
             if ($action === 'upload') admin_upload();
             if ($action === 'integration') admin_integration();
+            if ($action === 'delivery') admin_delivery_route($segments);
             admin_route($segments); break;
         case 'sync': sync_route(); break;
         default: fail('Endpoint não encontrado.', 404);

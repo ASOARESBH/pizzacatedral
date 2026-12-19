@@ -1,0 +1,11 @@
+{
+  "viacep.com.br/ws/31610400": {"cep":"31610-400","logradouro":"Rua Padre Pedro Pinto","bairro":"Venda Nova","localidade":"Belo Horizonte","uf":"MG"},
+  "viacep.com.br/ws/31742330": {"cep":"31742-330","logradouro":"Rua Geraldo Ferreira de Abreu","bairro":"Jardim Guanabara","localidade":"Belo Horizonte","uf":"MG"},
+  "viacep.com.br/ws/01001000": {"cep":"01001-000","logradouro":"Praça da Sé","bairro":"Sé","localidade":"São Paulo","uf":"SP"},
+  "viacep.com.br/ws/99999999": {"erro": true},
+  "cep.awesomeapi.com.br/json/31610400": {"cep":"31610400","address":"Rua Padre Pedro Pinto","district":"Venda Nova","city":"Belo Horizonte","state":"MG","lat":"-19.8130","lng":"-43.9530"},
+  "cep.awesomeapi.com.br/json/01001000": {"cep":"01001000","city":"São Paulo","state":"SP","lat":"-23.5505","lng":"-46.6333"},
+  "nominatim.openstreetmap.org/search?street=100+Rua+Padre+Pedro+Pinto": [{"lat":"-19.8140","lon":"-43.9540"}],
+  "nominatim.openstreetmap.org/search?q=Rua+Geraldo": [{"lat":"-19.8563","lon":"-43.9312","display_name":"Rua Geraldo Ferreira de Abreu, Jardim Guanabara, Belo Horizonte"}],
+  "router.project-osrm.org/route/v1/driving/-43.931200,-19.856300;-43.954000,-19.814000": {"code":"Ok","routes":[{"distance":5000,"duration":720}]}
+}

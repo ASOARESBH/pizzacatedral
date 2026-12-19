@@ -46,7 +46,7 @@
     set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)); } catch (e) { /* modo privado */ } }
   };
 
-  const S = { tab: null, settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
+  const S = { quote: null, quoteKey: '', quoteTimer: null, cepDone: '', tab: null, settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
 
   async function api(route, opts = {}) {
     const headers = { ...(opts.headers || {}) };
@@ -209,7 +209,7 @@
     if (Number(S.halfFirst) === Number(p.id)) { S.halfFirst = null; renderCatalog(); renderHalfHint(); return; }
     addLine([Number(S.halfFirst), Number(p.id)], S.size); S.halfFirst = null; renderCatalog(); renderHalfHint();
   }
-  const saveCart = () => store.set('cart', S.cart);
+  const saveCart = () => { store.set('cart', S.cart); if (S.quote) scheduleQuote(400); };
   const subtotal = () => S.cart.reduce((a, l) => a + linePrice(l) * l.qty, 0);
   /* Mesmo cálculo do servidor: cada par pizza do tamanho do combo + produto do combo sai pelo preço do combo */
   function comboDiscount() {
@@ -254,10 +254,63 @@
     return S.areas.find(a => n && (norm(a.neighborhood) === n || norm(a.name) === n)) || S.areas.find(a => { const pre = String(a.cep || '').replace(/\D/g, ''); return pre && cep && cep.startsWith(pre); }) || null;
   }
   const delivering = () => $('#checkout').fulfillment.value !== 'pickup';
+  /* ---------- CEP e taxa (calculada no servidor) ---------- */
+  async function lookupCep(force) {
+    const f = $('#checkout'); const cep = f.cep.value.replace(/\D/g, '');
+    if (cep.length !== 8 || (!force && cep === S.cepDone)) return;
+    S.cepDone = cep;
+    const msg = $('#cepMsg'); msg.textContent = 'Buscando CEP…'; msg.className = 'cep-msg';
+    try {
+      if (!S.apiOk) throw new Error('offline');
+      const c = await api('store/cep/' + cep);
+      if (c.street) f.street.value = c.street;
+      if (c.neighborhood) f.neighborhood.value = c.neighborhood;
+      f.city.value = c.city || ''; f.state.value = c.state || '';
+      msg.innerHTML = `<i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc([c.street, c.neighborhood].filter(Boolean).join(' – '))}${c.city ? ' · ' + esc(c.city) + '/' + esc(c.state) : ''}`;
+      msg.className = 'cep-msg ok';
+      ['street', 'neighborhood'].forEach(k => f[k].classList.remove('bad'));
+      if (!f.number.value) f.number.focus();
+      scheduleQuote(0);
+    } catch (e) {
+      msg.innerHTML = e.status === 404 ? 'CEP não encontrado. Preencha o endereço abaixo. <a href="https://buscacepinter.correios.com.br/app/endereco/index.php" target="_blank" rel="noopener">Consultar nos Correios</a>' : 'Não foi possível buscar o CEP agora. Preencha o endereço abaixo.';
+      msg.className = 'cep-msg warn';
+    }
+  }
+  function quoteKey() { const d = readForm(); return JSON.stringify([d.address.cep.replace(/\D/g, ''), d.address.street, d.address.number, d.address.neighborhood, d.phone.replace(/\D/g, ''), Math.round(itemsTotal())]); }
+  function scheduleQuote(ms = 700) { clearTimeout(S.quoteTimer); S.quoteTimer = setTimeout(fetchQuote, ms); }
+  async function fetchQuote() {
+    if (!S.apiOk || !delivering()) return;
+    const d = readForm(); const a = d.address;
+    if (!a.neighborhood && a.cep.replace(/\D/g, '').length !== 8) { S.quote = null; renderSummary(); return; }
+    const key = quoteKey(); if (key === S.quoteKey && S.quote) return;
+    S.quoteKey = key; $('#feeMsg').textContent = 'Calculando a taxa de entrega…'; $('#feeMsg').className = 'fee-msg';
+    try {
+      const q = await api('store/delivery-quote', { method: 'POST', body: JSON.stringify({ address: a, phone: d.phone, subtotal: itemsTotal() }) });
+      if (key === S.quoteKey) { S.quote = q; renderSummary(); }
+    } catch (e) { S.quote = null; S.quoteKey = ''; renderSummary(); }
+  }
+  function quoteText(q) {
+    if (q.method === 'distancia') {
+      if (q.free_delivery) return ['ok', 'Entrega grátis para este pedido 🎉'];
+      const km = n => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+      return ['ok', `Distância ${km(q.km)} km${q.round_trip ? ` · ida e volta ${km(q.km_total)} km` : ''} · ${brl(q.price_per_km)}/km${q.level ? ` (${q.level})` : ''} = <b>${brl(q.fee)}</b>${q.minutes ? ` · ~${q.minutes} min de trajeto` : ''}`];
+    }
+    if (q.method === 'area') return ['ok', `Entrega em ${esc(q.area.name)}: <b>${q.fee ? brl(q.fee) : 'grátis'}</b> · ${q.area.estimated_min}–${q.area.estimated_max} min${Number(q.area.minimum_order) ? ' · mínimo ' + brl(q.area.minimum_order) : ''}`];
+    if (q.method === 'fora_do_raio' || q.method === 'recusado') return ['bad', esc(q.message)];
+    return ['warn', esc(q.message || 'A taxa de entrega será confirmada pela loja.')];
+  }
   function renderSummary() {
     if (!$('#checkout')) return;
     const sub = subtotal(); let fee = 0, feeTxt = '—';
-    if (delivering()) {
+    if (delivering() && S.apiOk && S.quote) {
+      const [cls, html] = quoteText(S.quote);
+      $('#feeMsg').innerHTML = html; $('#feeMsg').className = 'fee-msg ' + cls;
+      if (['distancia', 'area'].includes(S.quote.method)) { fee = Number(S.quote.fee); feeTxt = fee ? brl(fee) : 'Grátis'; }
+      else feeTxt = S.quote.pending ? 'a confirmar' : 'indisponível';
+    } else if (delivering() && S.apiOk) {
+      const typed = $('#checkout').neighborhood.value.trim() || $('#checkout').cep.value.trim();
+      feeTxt = typed ? 'calculando…' : 'informe o CEP'; if (!typed) $('#feeMsg').textContent = '';
+    } else if (delivering()) {
       const area = currentArea(); const typed = $('#checkout').neighborhood.value.trim();
       if (area) { fee = Number(area.delivery_fee); feeTxt = fee ? brl(fee) : 'Grátis'; $('#feeMsg').textContent = `Entrega em ${area.name}: ${feeTxt} · ${area.estimated_min}–${area.estimated_max} min${Number(area.minimum_order) ? ' · mínimo ' + brl(area.minimum_order) : ''}`; }
       else if (typed) { feeTxt = 'a confirmar'; $('#feeMsg').textContent = S.settings.delivery_unlisted === 'reject' ? 'Ainda não entregamos nesse bairro. Você pode retirar no local.' : 'A taxa de entrega do seu bairro será confirmada pela loja no WhatsApp.'; }
@@ -269,6 +322,7 @@
 
   /* ---------- Painel ---------- */
   function openPanel(view = 'cart') {
+    if (view === 'cart') setTimeout(() => { S.quoteKey = ''; scheduleQuote(50); }, 0);
     $('#cartView').classList.toggle('hidden', view !== 'cart'); $('#doneView').classList.toggle('hidden', view === 'cart');
     $('#sheetTitle').textContent = view === 'cart' ? 'Seu pedido' : 'Acompanhar pedido';
     $('#panel').classList.add('open'); $('#panel').setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden';
@@ -278,12 +332,13 @@
   /* ---------- Checkout ---------- */
   function restoreForm() {
     const saved = store.get('customer', {}); const f = $('#checkout');
-    ['name', 'phone', 'neighborhood', 'cep', 'street', 'number', 'complement', 'reference'].forEach(k => { if (saved[k]) f[k].value = saved[k]; });
+    ['name', 'phone', 'neighborhood', 'cep', 'street', 'number', 'complement', 'reference', 'city', 'state'].forEach(k => { if (saved[k]) f[k].value = saved[k]; });
+    if (saved.cep) S.cepDone = String(saved.cep).replace(/\D/g, '');
   }
   function readForm() {
     const f = $('#checkout'); const v = k => f[k].value.trim();
     return { name: v('name'), phone: v('phone'), fulfillment: f.fulfillment.value, payment_method: f.payment_method.value, change_for: v('change_for'), coupon_code: v('coupon_code'), notes: v('notes'),
-      address: { neighborhood: v('neighborhood'), cep: v('cep'), street: v('street'), number: v('number'), complement: v('complement'), reference: v('reference') } };
+      address: { neighborhood: v('neighborhood'), cep: v('cep'), street: v('street'), number: v('number'), complement: v('complement'), reference: v('reference'), city: v('city'), state: v('state') } };
   }
   function validate(d) {
     $$('#checkout .bad').forEach(el => el.classList.remove('bad'));
@@ -396,9 +451,14 @@
   $('#trackLink').onclick = () => { const o = store.get('last_order', null); if (o) openTrack(o.code); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
   $('#checkout').addEventListener('submit', submit);
-  $('#checkout').addEventListener('input', e => { e.target.classList.remove('bad'); if (['neighborhood', 'cep'].includes(e.target.name)) renderSummary(); });
+  $('#checkout').addEventListener('input', e => {
+    e.target.classList.remove('bad');
+    if (e.target.name === 'cep') { const dgt = e.target.value.replace(/\D/g, '').slice(0, 8); e.target.value = dgt.length > 5 ? dgt.slice(0, 5) + '-' + dgt.slice(5) : dgt; if (dgt.length === 8) lookupCep(); }
+    if (['neighborhood', 'cep', 'street', 'number', 'phone'].includes(e.target.name)) { if (S.apiOk) scheduleQuote(); else renderSummary(); }
+  });
+  $('#cepBtn').addEventListener('click', () => lookupCep(true));
   $('#checkout').addEventListener('change', e => {
-    if (e.target.name === 'fulfillment') { $('#addrBox').classList.toggle('hidden', e.target.value === 'pickup'); renderSummary(); }
+    if (e.target.name === 'fulfillment') { $('#addrBox').classList.toggle('hidden', e.target.value === 'pickup'); renderSummary(); if (e.target.value !== 'pickup') { S.quoteKey = ''; scheduleQuote(0); } }
     if (e.target.name === 'payment_method') $('#changeBox').classList.toggle('hidden', e.target.value !== 'cash');
   });
   $('#year').textContent = new Date().getFullYear();

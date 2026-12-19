@@ -68,7 +68,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/brands.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/solid.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/regular.min.css">
-<link rel="stylesheet" href="css/store.css?v=5">
+<link rel="stylesheet" href="css/store.css?v=6">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -172,20 +172,23 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
             </div>
 
             <div id="addrBox">
-              <div class="grid2">
-                <label class="f">Bairro<input name="neighborhood" list="areasList" autocomplete="address-level3" required placeholder="Ex.: Jardim Guanabara"></label>
-                <label class="f">CEP <small>(opcional)</small><input name="cep" inputmode="numeric" autocomplete="postal-code" placeholder="31742-330"></label>
+              <div class="grid-cep">
+                <label class="f">CEP<input name="cep" inputmode="numeric" autocomplete="postal-code" placeholder="00000-000" maxlength="9"></label>
+                <button type="button" class="cep-btn" id="cepBtn"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Buscar</button>
               </div>
-              <datalist id="areasList"></datalist>
+              <p class="cep-msg" id="cepMsg"><a href="https://buscacepinter.correios.com.br/app/endereco/index.php" target="_blank" rel="noopener">Não sei meu CEP</a></p>
               <div class="grid-addr">
                 <label class="f">Rua<input name="street" autocomplete="address-line1" required></label>
-                <label class="f">Número<input name="number" inputmode="numeric" required></label>
+                <label class="f">Número<input name="number" inputmode="numeric" autocomplete="address-line2" required></label>
               </div>
               <div class="grid2">
+                <label class="f">Bairro<input name="neighborhood" list="areasList" autocomplete="address-level3" required></label>
                 <label class="f">Complemento<input name="complement" placeholder="Apto, bloco…"></label>
-                <label class="f">Referência<input name="reference" placeholder="Perto de…"></label>
               </div>
-              <p class="fee-msg" id="feeMsg"></p>
+              <datalist id="areasList"></datalist>
+              <label class="f">Referência<input name="reference" placeholder="Perto de…"></label>
+              <input type="hidden" name="city"><input type="hidden" name="state">
+              <p class="fee-msg" id="feeMsg" role="status" aria-live="polite"></p>
             </div>
 
             <fieldset>
@@ -217,6 +220,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=5"></script>
+<script src="js/store.js?v=6"></script>
 </body>
 </html>

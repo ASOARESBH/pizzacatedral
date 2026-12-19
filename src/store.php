@@ -15,7 +15,7 @@ const STORE_PUBLIC_SETTINGS = [
     'store_name', 'tagline', 'whatsapp', 'phone_display', 'address', 'city', 'instagram', 'ifood_url',
     'promo_title', 'promo_subtitle', 'promo_note', 'store_open', 'closed_message', 'opening_hours',
     'pickup_enabled', 'delivery_unlisted', 'order_minimum', 'currency', 'logo_url', 'theme_color',
-    'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug', 'google_business_url',
+    'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug', 'google_business_url', 'delivery_mode',
 ];
 
 function store_routes(array $segments): never {
@@ -23,6 +23,8 @@ function store_routes(array $segments): never {
     rate_limit('store:' . tid() . ':' . client_ip(), (int)env_value('STORE_RATE_LIMIT', '90'));
     if ($action === 'bootstrap' && method() === 'GET') store_bootstrap();
     if ($action === 'checkout' && method() === 'POST') store_checkout(request_json());
+    if ($action === 'cep' && method() === 'GET') store_cep_route((string)($segments[2] ?? $_GET['cep'] ?? ''));
+    if ($action === 'delivery-quote' && method() === 'POST') store_quote_route(request_json());
     if ($action === 'track' && method() === 'GET') store_track((string)($segments[2] ?? $_GET['code'] ?? ''));
     fail('Rota da loja não encontrada.', 404);
 }
@@ -171,15 +173,16 @@ function store_checkout(array $data): never {
             'reference' => safe_string($a['reference'] ?? '', 160), 'cep' => safe_string(preg_replace('/\D/', '', (string)($a['cep'] ?? '')), 8),
             'city' => safe_string($a['city'] ?? 'Belo Horizonte', 80), 'state' => safe_string($a['state'] ?? 'MG', 2),
         ];
-        $area = store_find_area($address['neighborhood'], $address['cep']);
-        if ($area) {
-            $deliveryFee = money($area['delivery_fee']);
-            if ($subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422);
-        } elseif (($settings['delivery_unlisted'] ?? 'accept') === 'reject') {
-            fail('Ainda não entregamos nesse bairro. Você pode escolher retirar no local.', 422, ['field' => 'neighborhood']);
-        } else {
-            $feePending = true;
-        }
+        // Taxa oficial calculada no servidor (distância → área → a confirmar); valores do navegador são ignorados.
+        $quote = delivery_quote($address, $phone, $subtotal, $settings);
+        if (in_array($quote['method'], ['fora_do_raio', 'recusado'], true)) fail($quote['message'], 422, ['field' => 'neighborhood']);
+        $area = $quote['area'];
+        $deliveryFee = money($quote['fee']);
+        $feePending = (bool)$quote['pending'];
+        if ($area && $subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422);
+        $address['entrega'] = array_filter(['metodo' => $quote['method'], 'km' => $quote['km'], 'km_total' => $quote['km_total'], 'ida_e_volta' => $quote['round_trip'],
+            'valor_km' => $quote['price_per_km'], 'nivel' => $quote['level'], 'entregas_nivel' => $quote['level_count'] ?? null, 'rota' => $quote['route'] ?? null,
+            'precisao' => $quote['precision'], 'lat' => $quote['lat'] ?? null, 'lng' => $quote['lng'] ?? null], fn($v) => $v !== null);
     }
 
     $discount = 0.0; $coupon = null;

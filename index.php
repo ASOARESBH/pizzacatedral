@@ -68,7 +68,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/brands.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/solid.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/regular.min.css">
-<link rel="stylesheet" href="css/store.css?v=7">
+<link rel="stylesheet" href="css/store.css?v=8">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -197,8 +197,9 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
                 <p class="pay-title"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Pagar agora com <b>Mercado Pago</b> <span class="pay-tag">recomendado</span></p>
                 <div class="pay-opts" id="payOnlineOpts"></div>
               </div>
-              <div class="pay-group" id="payDelivery">
-                <p class="pay-title"><i class="fa-solid fa-motorcycle" aria-hidden="true"></i> Pagar na entrega ou retirada</p>
+              <label class="pay-switch hidden" id="paySwitch"><input type="checkbox" id="payOnDelivery"><span class="pay-switch-ui" aria-hidden="true"></span><span><b>Pagar na entrega</b><small>Dinheiro, cartão na maquininha ou Pix na hora de receber</small></span></label>
+              <div class="pay-group hidden" id="payDelivery">
+                <p class="pay-title"><i class="fa-solid fa-motorcycle" aria-hidden="true"></i> Como vai pagar na entrega?</p>
                 <div class="pay-opts" id="payDeliveryOpts"></div>
               </div>
             </fieldset>
@@ -224,6 +225,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=7"></script>
+<script src="js/store.js?v=8"></script>
 </body>
 </html>

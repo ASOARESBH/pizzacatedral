@@ -458,9 +458,25 @@
     $('#payOnline').classList.toggle('hidden', !online.length);
     $('#payOnlineOpts').innerHTML = online.map(opt).join('');
     $('#payDeliveryOpts').innerHTML = delivery.map(opt).join('');
-    const all = [...online, ...delivery];
-    const pick = all.includes(prev) ? prev : all[0];
-    const el = document.querySelector(`[name=payment_method][value="${pick}"]`); if (el) el.checked = true;
+    S.payLists = { online, delivery };
+    const sw = $('#payOnDelivery');
+    // Sem Mercado Pago ativo: só existe pagamento na entrega (caixa marcada e travada)
+    $('#paySwitch').classList.toggle('hidden', !online.length || !delivery.length);
+    if (!online.length) sw.checked = true; else if (!delivery.length) sw.checked = false;
+    else if (prev) sw.checked = delivery.includes(prev);
+    applyPayMode(prev);
+  }
+  // Caixa "Pagar na entrega": marcada → escolhe dinheiro/maquininha/Pix na entrega; desmarcada → Mercado Pago
+  function applyPayMode(prev) {
+    const { online = [], delivery = [] } = S.payLists || {};
+    const onDelivery = $('#payOnDelivery').checked || !online.length;
+    $('#payOnline').classList.toggle('hidden', onDelivery || !online.length);
+    $('#payDelivery').classList.toggle('hidden', !onDelivery);
+    const list = onDelivery ? delivery : online;
+    const cur = prev || (document.querySelector('[name=payment_method]:checked') || {}).value;
+    document.querySelectorAll('[name=payment_method]').forEach(r => { r.checked = false; });
+    const pick = list.includes(cur) ? cur : list[0];
+    const el = pick && document.querySelector(`[name=payment_method][value="${pick}"]`); if (el) el.checked = true;
     payMethodChanged();
   }
   function payMethodChanged() {
@@ -578,6 +594,7 @@
   $('#checkout').addEventListener('change', e => {
     if (e.target.name === 'fulfillment') { $('#addrBox').classList.toggle('hidden', e.target.value === 'pickup'); renderSummary(); if (e.target.value !== 'pickup') { S.quoteKey = ''; scheduleQuote(0); } }
     if (e.target.name === 'payment_method') payMethodChanged();
+    if (e.target.id === 'payOnDelivery') applyPayMode();
   });
   $('#year').textContent = new Date().getFullYear();
   restoreForm();

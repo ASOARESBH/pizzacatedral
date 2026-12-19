@@ -164,3 +164,5 @@ require_once __DIR__ . '/tenant.php';
 require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/delivery.php';
 require_once __DIR__ . '/mercadopago.php';
+require_once __DIR__ . '/mailer.php';
+require_once __DIR__ . '/drivers.php';

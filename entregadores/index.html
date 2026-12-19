@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#5c0909">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Entregadores</title>
+  <link rel="icon" href="../assets/images/logo.jpg">
+  <link rel="apple-touch-icon" href="../assets/images/logo.jpg">
+  <link rel="stylesheet" href="../assets/vendor/fontawesome/css/fontawesome.min.css">
+  <link rel="stylesheet" href="../assets/vendor/fontawesome/css/solid.min.css">
+  <link rel="stylesheet" href="../assets/vendor/fontawesome/css/brands.min.css">
+  <link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Boas-vindas -->
+  <main id="v-welcome" class="screen center hidden">
+    <img class="logo" data-logo src="../assets/images/loja-padrao.svg" alt="" width="96" height="96">
+    <p class="eyebrow" data-store>LOJA</p>
+    <h1>Bem-vindo,<br>entregador!</h1>
+    <p class="muted">Acompanhe suas entregas, abra a rota no Google Maps ou no Waze e veja quanto vai receber.</p>
+    <p class="shift" data-shift></p>
+    <div class="stack">
+      <button class="btn primary big" data-go="start"><i class="fa-solid fa-power-off"></i> Iniciar turno</button>
+      <button class="btn ghost big" data-go="register"><i class="fa-solid fa-user-plus"></i> Novo cadastro</button>
+    </div>
+    <p class="small muted">Primeira vez aqui? Toque em <b>Novo cadastro</b>. Nos outros dias, use <b>Iniciar turno</b>: enviamos um código para o seu e-mail.</p>
+  </main>
+
+  <!-- Novo cadastro -->
+  <main id="v-register" class="screen hidden">
+    <button class="back" data-go="welcome"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+    <h2>Novo cadastro</h2>
+    <p class="muted">Informe seus dados. Se já estiver cadastrado na loja, você recebe um código de 6 números no e-mail.</p>
+    <form id="f-register" class="form" novalidate>
+      <label>Nome completo<input name="name" autocomplete="name" required></label>
+      <label>CPF<input name="cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" required></label>
+      <label>Celular (WhatsApp)<input name="phone" type="tel" inputmode="tel" placeholder="(31) 99999-9999" maxlength="15" autocomplete="tel-national" required></label>
+      <label>E-mail<input name="email" type="email" inputmode="email" autocomplete="email" required></label>
+      <p class="form-error" data-error></p>
+      <button class="btn primary big" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <!-- Iniciar turno -->
+  <main id="v-start" class="screen hidden">
+    <button class="back" data-go="welcome"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+    <h2>Iniciar turno</h2>
+    <p class="muted">Digite seu celular. Vamos mandar um código para o e-mail do seu cadastro.</p>
+    <form id="f-start" class="form" novalidate>
+      <label>Celular<input name="phone" type="tel" inputmode="tel" placeholder="(31) 99999-9999" maxlength="15" autocomplete="tel-national" required></label>
+      <p class="form-error" data-error></p>
+      <button class="btn primary big" type="submit">Enviar código</button>
+    </form>
+  </main>
+
+  <!-- Código -->
+  <main id="v-code" class="screen hidden">
+    <button class="back" data-go="welcome"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+    <h2>Digite o código</h2>
+    <p class="muted">Enviamos 6 números para <b data-email></b>. Confira também a caixa de spam.</p>
+    <form id="f-code" class="form" novalidate>
+      <input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Código de 6 números" required>
+      <p class="form-error" data-error></p>
+      <button class="btn primary big" type="submit">Validar e ficar online</button>
+      <button class="btn link" type="button" id="resend" disabled>Reenviar código</button>
+    </form>
+  </main>
+
+  <!-- Cadastro recebido -->
+  <main id="v-pending" class="screen center hidden">
+    <div class="big-icon"><i class="fa-solid fa-hourglass-half"></i></div>
+    <h2>Cadastro recebido</h2>
+    <p class="muted" data-pending-msg></p>
+    <button class="btn ghost big" data-go="welcome">Voltar ao início</button>
+  </main>
+
+  <!-- Online: entregas -->
+  <div id="v-home" class="hidden">
+    <header class="bar">
+      <img class="logo sm" data-logo src="../assets/images/loja-padrao.svg" alt="" width="40" height="40">
+      <div class="who"><strong data-name></strong><span class="online-dot">Online</span></div>
+      <button class="btn small ghost" id="logout"><i class="fa-solid fa-right-from-bracket"></i> Sair</button>
+    </header>
+    <main class="screen home">
+      <p class="shift" data-shift></p>
+      <section class="summary">
+        <div><span>Entregas hoje</span><b data-today-count>0</b></div>
+        <div><span>A receber hoje</span><b data-today-fees>R$ 0,00</b></div>
+        <div><span>TMA médio</span><b data-today-tma>—</b></div>
+      </section>
+      <section id="list"></section>
+      <p class="small muted center-text">A tela atualiza sozinha. Mantenha o app aberto durante o turno.</p>
+    </main>
+  </div>
+
+  <script src="app.js?v=1"></script>
+</body>
+</html>

@@ -57,6 +57,7 @@ try {
     if ($tenant['status'] !== 'active' && !current_user(false)) fail('Esta loja está temporariamente indisponível.', 403);
     if ($resource === 'payments' && ($segments[1] ?? '') === 'mercadopago') mp_webhook_route();
     if ($resource === 'store') store_routes($segments);
+    if ($resource === 'driver') driver_app_routes($segments);
     if ($resource === 'webhooks') incoming_webhook($segments);
 
     $publicGet = method() === 'GET' && in_array($resource, ['products', 'categories', 'addons', 'combos', 'settings', 'delivery-areas', 'menu'], true);
@@ -94,6 +95,9 @@ try {
             if ($action === 'integration') admin_integration();
             if ($action === 'delivery') admin_delivery_route($segments);
             if ($action === 'mercadopago') admin_mercadopago_route();
+            if ($action === 'mail') admin_mail_route();
+            if ($action === 'dispatch') admin_dispatch_route($segments);
+            if ($action === 'driver-panel') admin_driver_panel_route($segments);
             admin_route($segments); break;
         case 'sync': sync_route(); break;
         default: fail('Endpoint não encontrado.', 404);
@@ -317,6 +321,7 @@ function transition_order(int $id, string $status): never {
     db()->prepare('UPDATE orders SET ' . implode(',', $set) . ' WHERE id=? AND tenant_id=?')->execute($params);
     audit('status_change', 'order', $id, ['status' => $order['status']], ['status' => $status]);
     enqueue_webhook('order.' . str_replace('_', '-', $status), ['order_id' => $id, 'status' => $status]);
+    dispatch_on_order_status($id, $status);
     ok(['id' => $id, 'status' => $status]);
 }
 

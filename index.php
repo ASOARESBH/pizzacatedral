@@ -68,7 +68,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/brands.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/solid.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/regular.min.css">
-<link rel="stylesheet" href="css/store.css?v=8">
+<link rel="stylesheet" href="css/store.css?v=9">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -170,6 +170,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
               <label class="f">Seu nome<input name="name" autocomplete="name" required placeholder="Como podemos te chamar?"></label>
               <label class="f">WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="(31) 9 9999-9999"></label>
             </div>
+            <label class="f" id="emailBox"><span>E-mail <small id="emailHint">(para acompanhar o pedido)</small></span><input name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com"></label>
 
             <div id="addrBox">
               <div class="grid-cep">
@@ -183,10 +184,10 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
               </div>
               <div class="grid2">
                 <label class="f">Bairro<input name="neighborhood" list="areasList" autocomplete="address-level3" required></label>
-                <label class="f">Complemento<input name="complement" placeholder="Apto, bloco…"></label>
+                <label class="f" id="fComplement"><span>Complemento <small class="opt"></small></span><input name="complement" placeholder="Apto, bloco…"></label>
               </div>
               <datalist id="areasList"></datalist>
-              <label class="f">Referência<input name="reference" placeholder="Perto de…"></label>
+              <label class="f" id="fReference"><span>Referência <small class="opt"></small></span><input name="reference" placeholder="Perto de…"></label>
               <input type="hidden" name="city"><input type="hidden" name="state">
               <p class="fee-msg" id="feeMsg" role="status" aria-live="polite"></p>
             </div>
@@ -203,13 +204,12 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
                 <div class="pay-opts" id="payDeliveryOpts"></div>
               </div>
             </fieldset>
-            <label class="f hidden" id="emailBox">E-mail <small>(para o comprovante do Mercado Pago)</small><input name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com"></label>
             <label class="f hidden" id="changeBox">Troco para quanto?<input name="change_for" inputmode="decimal" placeholder="Ex.: 100"></label>
 
-            <div class="coupon">
+            <div class="coupon" id="fCoupon">
               <label class="f">Cupom<input name="coupon_code" autocapitalize="characters" placeholder="Opcional"></label>
             </div>
-            <label class="f">Observações<textarea name="notes" placeholder="Ex.: sem cebola, bem assada…"></textarea></label>
+            <label class="f" id="fNotes"><span>Observações <small class="opt"></small></span><textarea name="notes" placeholder="Ex.: sem cebola, bem assada…"></textarea></label>
 
             <div class="sum" id="sum"></div>
             <button class="send" id="sendBtn" type="submit">Fazer pedido</button>
@@ -225,6 +225,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=8"></script>
+<script src="js/store.js?v=9"></script>
 </body>
 </html>

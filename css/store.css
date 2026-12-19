@@ -227,3 +227,15 @@ legend small,.f small{font-weight:400;color:#8a6d6d}
 }
 @media(max-width:600px){.cats{gap:6px}.tab{font-size:.86rem;padding:8px 2px;border-radius:12px;letter-spacing:-.2px}}
 .row{flex-wrap:wrap;row-gap:6px}
+
+/* ===== Ícones de contato ===== */
+.ic{color:#fff;font-size:1.25rem;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+.ic i{line-height:1}
+.ic-wa{background:#25d366}
+.ic-ig{background:radial-gradient(circle at 30% 107%,#fdf497 0%,#fdf497 5%,#fd5949 45%,#d6249f 60%,#285aeb 90%)}
+.ic-g{background:#fff;color:#4285f4}
+.ic-map{background:#ea4335}
+.ic-clock{background:var(--yellow);color:#6b0a0a}
+.stars{color:#fbbc04;font-size:.7rem;letter-spacing:1px;margin-right:4px}
+.wa-btn i{font-size:1.3rem}
+a.line:hover .ic{transform:scale(1.06);transition:.15s}

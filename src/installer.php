@@ -75,7 +75,7 @@ function run_installer(array $o = []): array {
             'settings' => [
                 'logo_url' => 'assets/images/logo.jpg', 'tagline' => 'Sabor Divino!', 'city' => 'Belo Horizonte - MG', 'whatsapp' => '5531982573496', 'phone' => '5531982573496', 'phone_display' => '(31) 98257-3496',
                 'address' => 'Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH', 'instagram' => 'pizzacatedralbh',
-                'combo_label' => 'Combo: Pizza Grande + Coca-Cola 2 L', 'combo_price' => '63.00', 'combo_size_slug' => 'g', 'combo_product_slug' => 'coca-cola-2l', 'promo_title' => 'Preço promocional de inauguração', 'promo_subtitle' => 'Qualquer sabor', 'promo_note' => 'Preços promocionais por tempo limitado.',
+                'google_business_url' => 'https://www.google.com/search?q=Pizza+Catedral+BH&stick=H4sIAAAAAAAA_-NgU1I2qEg0szA1TTEztEhKMzWztDKoME82TTRJTjE0NTQ2NU82Sl3EKhiQWVWVqOCcWJKaUpSYo-DkAQC4h4xjOwAAAA&hl=pt-BR', 'combo_label' => 'Combo: Pizza Grande + Coca-Cola 2 L', 'combo_price' => '63.00', 'combo_size_slug' => 'g', 'combo_product_slug' => 'coca-cola-2l', 'promo_title' => 'Preço promocional de inauguração', 'promo_subtitle' => 'Qualquer sabor', 'promo_note' => 'Preços promocionais por tempo limitado.',
             ],
         ]);
         $out['primeira_loja'] = [

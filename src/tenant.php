@@ -155,7 +155,7 @@ function provision_tenant(array $d): array {
             'store_name' => $name, 'tagline' => '', 'city' => '', 'whatsapp' => '', 'phone' => '', 'phone_display' => '', 'address' => '',
             'instagram' => '', 'ifood_url' => '', 'logo_url' => 'assets/images/loja-padrao.svg', 'promo_title' => '', 'promo_subtitle' => '', 'promo_note' => '',
             'store_open' => '1', 'closed_message' => 'Estamos fechados no momento. Volte mais tarde!', 'opening_hours' => '',
-            'pickup_enabled' => '1', 'delivery_unlisted' => 'accept', 'combo_label' => '', 'combo_price' => '', 'combo_size_slug' => 'g', 'combo_product_slug' => '', 'order_minimum' => '0', 'currency' => 'BRL', 'theme_color' => '#7a0d0d',
+            'pickup_enabled' => '1', 'delivery_unlisted' => 'accept', 'google_business_url' => '', 'combo_label' => '', 'combo_price' => '', 'combo_size_slug' => 'g', 'combo_product_slug' => '', 'order_minimum' => '0', 'currency' => 'BRL', 'theme_color' => '#7a0d0d',
         ], array_map('strval', (array)($d['settings'] ?? [])));
         $st = $pdo->prepare('INSERT INTO settings(tenant_id,setting_key,setting_value,is_public,updated_at) VALUES(?,?,?,?,?)');
         foreach ($settings as $k => $v) $st->execute([$tenantId, $k, safe_string($v, 1000), in_array($k, STORE_PUBLIC_SETTINGS, true) ? 1 : 0, $now]);

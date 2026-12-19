@@ -8,6 +8,7 @@
     settings: { store_name: 'Pizza Catedral', tagline: 'Sabor Divino!', whatsapp: '5531982573496', phone_display: '(31) 98257-3496',
       address: 'Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH', instagram: 'pizzacatedralbh', promo_title: 'Preço promocional de inauguração',
       promo_subtitle: 'Qualquer sabor', promo_note: 'Preços promocionais por tempo limitado.', store_open: '1', pickup_enabled: '1', delivery_unlisted: 'accept',
+      google_business_url: 'https://www.google.com/search?q=Pizza+Catedral+BH&stick=H4sIAAAAAAAA_-NgU1I2qEg0szA1TTEztEhKMzWztDKoME82TTRJTjE0NTQ2NU82Sl3EKhiQWVWVqOCcWJKaUpSYo-DkAQC4h4xjOwAAAA&hl=pt-BR',
       combo_label: 'Combo: Pizza Grande + Coca-Cola 2 L', combo_price: '63.00', combo_size_slug: 'g', combo_product_slug: 'coca-cola-2l' },
     categories: [{ id: 1, name: 'Pizzas', slug: 'pizzas' }, { id: 2, name: 'Bebidas', slug: 'bebidas' }, { id: 3, name: 'Sobremesas', slug: 'sobremesas' }],
     delivery_areas: [],
@@ -88,6 +89,7 @@
     const ig = (st.instagram || '').replace(/^@/, '');
     $('#igLink').classList.toggle('hidden', !ig); $('#igLink').href = `https://instagram.com/${ig}`; $('#igText').textContent = '@' + ig;
     $('#hoursLine').classList.toggle('hidden', !st.opening_hours);
+    $('#gLink').classList.toggle('hidden', !st.google_business_url); if (st.google_business_url) $('#gLink').href = st.google_business_url;
     $('#pickupOpt').classList.toggle('hidden', !flag('pickup_enabled'));
     const open = flag('store_open');
     $('#closedBar').classList.toggle('hidden', open); $('#closedBar').textContent = st.closed_message || 'Estamos fechados no momento.';
@@ -355,7 +357,7 @@
         ${order.discount ? `<div><span>${order.combos ? 'Desconto (combo' + (order.discount > order.combo_discount ? ' + cupom' : '') + ')' : 'Desconto'}</span><span>−${brl(order.discount)}</span></div>` : ''}
         <div><span>Entrega</span><span>${order.fulfillment === 'pickup' ? 'Retirada' : order.fee_pending ? 'a confirmar' : brl(order.delivery_fee)}</span></div>
         <div><b>Total</b><b>${brl(order.total)}</b></div></div>
-      <a class="wa-btn" id="waDone" href="#">💬 Enviar comprovante no WhatsApp</a>
+      <a class="wa-btn" id="waDone" href="#"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Enviar comprovante no WhatsApp</a>
       <button type="button" class="ghost-btn" data-close>Voltar ao cardápio</button></div>`;
     $('#waDone').onclick = e => { e.preventDefault(); sendWhatsApp(waText(order, order.customer)); };
     $('#trackLink').classList.remove('hidden');

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Plataforma · Lojas</title>
+  <link rel="icon" href="../assets/images/loja-padrao.svg">
+  <link rel="stylesheet" href="../assets/css/admin.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <section id="login-view" class="auth-page">
+    <div class="auth-card">
+      <img class="brand-logo" src="../assets/images/loja-padrao.svg" alt="" width="64" height="64">
+      <p class="eyebrow">ADMINISTRAÇÃO DA PLATAFORMA</p>
+      <h1>Lojas</h1>
+      <p class="muted">Acesso exclusivo do administrador da plataforma. Cada loja tem o seu próprio painel em <code>/painel</code>, no domínio dela.</p>
+      <form id="login-form" class="stack-form">
+        <label>E-mail<input name="email" type="email" required autocomplete="username"></label>
+        <label>Senha<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="button primary" type="submit">Entrar</button>
+      </form>
+      <p id="login-error" class="form-error"></p>
+    </div>
+  </section>
+
+  <div id="app-view" class="app-layout hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><img class="brand-logo small" src="../assets/images/loja-padrao.svg" alt="" width="36" height="36"><div><strong>Plataforma</strong><small>Multi-lojas</small></div></div>
+      <nav aria-label="Navegação"><button class="nav-item active" type="button">Lojas</button></nav>
+      <div class="sidebar-footer"><span id="user-name"></span><button id="logout" class="text-button">Sair</button></div>
+    </aside>
+    <main class="main-content">
+      <header class="topbar"><div><p class="eyebrow">PLATAFORMA</p><h2>Lojas</h2></div><div class="topbar-actions"><button class="button primary" id="new-tenant">+ Nova loja</button><button class="button ghost" id="logout-top">Sair</button></div></header>
+      <section class="metric-grid" id="metrics"></section>
+      <section class="panel"><div class="panel-heading"><h3>Todas as lojas</h3><span class="count-badge" id="count">0</span></div><div id="tenants"></div></section>
+    </main>
+  </div>
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><button class="modal-x" data-modal-close aria-label="Fechar">×</button><div id="modal-body"></div></div></div>
+  <script src="../assets/js/platform.js"></script>
+</body>
+</html>

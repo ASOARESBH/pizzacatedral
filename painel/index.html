@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
-  <title>Painel · Pizza Catedral</title>
+  <title>Painel da loja</title>
   <link rel="icon" href="../assets/images/logo.jpg">
   <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
@@ -12,9 +12,9 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <section id="login-view" class="auth-page">
     <div class="auth-card">
-      <img class="brand-logo" src="../assets/images/logo.jpg" alt="" width="64" height="64">
+      <img class="brand-logo" data-tenant-logo src="../assets/images/loja-padrao.svg" alt="" width="64" height="64">
       <p class="eyebrow">PAINEL ADMINISTRATIVO</p>
-      <h1>Pizza Catedral</h1>
+      <h1 data-tenant-name>Painel da loja</h1>
       <p class="muted">Acesso restrito à equipe. Entre para gerenciar a loja, os pedidos e o cardápio.</p>
       <form id="login-form" class="stack-form">
         <label>E-mail<input name="email" type="email" required autocomplete="username"></label>
@@ -28,7 +28,7 @@
 
   <div id="app-view" class="app-layout hidden">
     <aside class="sidebar">
-      <div class="sidebar-brand"><img class="brand-logo small" src="../assets/images/logo.jpg" alt="" width="36" height="36"><div><strong>Pizza Catedral</strong><small>Painel da loja</small></div></div>
+      <div class="sidebar-brand"><img class="brand-logo small" data-tenant-logo src="../assets/images/loja-padrao.svg" alt="" width="36" height="36"><div><strong data-tenant-name>Loja</strong><small>Painel da loja</small></div></div>
       <nav id="main-nav" aria-label="Navegação principal">
         <button data-page="dashboard" class="nav-item active">Visão geral</button>
         <button data-page="orders" class="nav-item">Pedidos</button>
@@ -51,7 +51,7 @@
         <button data-page="audit" class="nav-item">Auditoria</button>
         <button data-page="integrations" class="nav-item">Integrações</button>
       </nav>
-      <div class="sidebar-footer"><span id="user-role"></span><button id="logout-button" class="text-button">Sair com segurança</button></div>
+      <div class="sidebar-footer"><span id="user-role"></span><button id="password-button" class="text-button">Trocar minha senha</button><button id="logout-button" class="text-button">Sair com segurança</button></div>
     </aside>
     <main class="main-content">
       <header class="topbar"><div><p class="eyebrow">OPERAÇÃO</p><h2 id="page-title">Visão geral</h2></div><div class="topbar-actions"><span id="system-status" class="status-pill online">Sistema online</span><a href="../" target="_blank" class="button ghost">Ver loja</a><button id="logout-top" class="button ghost">Sair</button></div></header>

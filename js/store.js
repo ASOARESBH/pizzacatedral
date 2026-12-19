@@ -56,7 +56,8 @@
   /* ---------- Dados ---------- */
   async function load() {
     let data;
-    try { data = await api('store/bootstrap'); S.apiOk = true; }
+    if (window.__STORE__) { data = window.__STORE__; S.apiOk = true; }
+    else try { data = await api('store/bootstrap'); S.apiOk = true; }
     catch (e) { data = FALLBACK; S.apiOk = false; console.warn('[loja] usando cardápio de contingência:', e.message); }
     S.settings = data.settings || {}; S.categories = data.categories || []; S.products = data.products || []; S.areas = data.delivery_areas || [];
     S.cart = S.cart.filter(l => l.flavors.every(id => sizeOf(product(id), l.size)));
@@ -72,6 +73,7 @@
     $$('[data-s]').forEach(el => { const v = st[el.dataset.s]; if (v !== undefined && v !== '') el.textContent = v; });
     const wa = (st.whatsapp || '').replace(/\D/g, '');
     $('#waLink').href = wa ? `https://wa.me/${wa}` : '#';
+    $('#waLink').classList.toggle('hidden', !wa); $('#mapLink').classList.toggle('hidden', !st.address);
     $('#mapLink').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((st.address || '') + ' Belo Horizonte MG');
     const ig = (st.instagram || '').replace(/^@/, '');
     $('#igLink').classList.toggle('hidden', !ig); $('#igLink').href = `https://instagram.com/${ig}`; $('#igText').textContent = '@' + ig;
@@ -80,6 +82,8 @@
     const open = flag('store_open');
     $('#closedBar').classList.toggle('hidden', open); $('#closedBar').textContent = st.closed_message || 'Estamos fechados no momento.';
     $('#sendBtn').disabled = !open; if (!open) $('#sendBtn').textContent = 'Loja fechada no momento';
+    if (st.logo_url) $$('[data-logo]').forEach(img => { img.src = st.logo_url; });
+    $('#deskGo').disabled = !open || !S.cart.length;
     if (st.store_name) document.title = `${st.store_name} · ${st.tagline || ''} | Peça online`;
     if (store.get('last_order', null)) $('#trackLink').classList.remove('hidden');
   }
@@ -181,7 +185,14 @@
       return `<div class="ci">${p?.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<div class="ph">🍕</div>'}<div class="t"><b>${esc(nm)}</b><small>${esc(sz)}${sz ? ' · ' : ''}${brl(linePrice(l))}</small></div><div class="stepper"><button type="button" data-d="-1" data-i="${i}" aria-label="Diminuir">−</button><span>${l.qty}</span><button type="button" data-d="1" data-i="${i}" aria-label="Aumentar">+</button></div></div>`;
     }).join('') : '<p class="empty-cart">Seu carrinho está vazio.<br>Escolha o tamanho e o sabor 🍕</p>';
     $('#checkoutBox').classList.toggle('hidden', !n);
-    renderSummary();
+    renderSummary(); renderDesk(n);
+  }
+
+  /* Resumo fixo na lateral (computador) */
+  function renderDesk(n) {
+    $('#deskItems').innerHTML = n ? S.cart.map((l, i) => { const [nm, sz] = lineName(l); return `<div class="di"><div><b>${esc(nm)}</b><small>${esc(splitSize(sz)[0])}${sz ? ' · ' : ''}${brl(linePrice(l))}</small></div><div class="stepper"><button type="button" data-d="-1" data-i="${i}" aria-label="Diminuir">−</button><span>${l.qty}</span><button type="button" data-d="1" data-i="${i}" aria-label="Aumentar">+</button></div></div>`; }).join('') : '<p class="desk-empty">Escolha o tamanho e os sabores ao lado. 🍕</p>';
+    $('#deskSum').innerHTML = n ? `<div><span>Subtotal</span><b>${brl(subtotal())}</b></div><small>Entrega calculada na finalização</small>` : '';
+    $('#deskGo').disabled = !n || !flag('store_open');
   }
 
   /* ---------- Entrega ---------- */
@@ -323,10 +334,11 @@
     if (t.matches('[data-mode]')) { setMode(t.dataset.mode); return; }
     if (t.matches('[data-add]')) { onAdd(t); return; }
     if (t.matches('[data-close]')) { closePanel(); return; }
-    if (t.matches('#cartItems [data-d]')) { const l = S.cart[+t.dataset.i]; l.qty += +t.dataset.d; if (l.qty <= 0) S.cart.splice(+t.dataset.i, 1); saveCart(); renderCart(); renderCatalog(); }
+    if (t.matches('#cartItems [data-d], #deskItems [data-d]')) { const l = S.cart[+t.dataset.i]; l.qty += +t.dataset.d; if (l.qty <= 0) S.cart.splice(+t.dataset.i, 1); saveCart(); renderCart(); renderCatalog(); }
   });
   $('#cartBtn').onclick = () => openPanel('cart');
   $('#cartTop').onclick = () => openPanel('cart');
+  $('#deskGo').onclick = () => { openPanel('cart'); setTimeout(() => $('#checkout [name=name]').focus(), 300); };
   $('#trackLink').onclick = () => { const o = store.get('last_order', null); if (o) openTrack(o.code); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
   $('#checkout').addEventListener('submit', submit);

@@ -104,14 +104,24 @@ function validate_required(array $data, array $fields): void {
 function audit(string $action, string $entity, ?int $entityId, array $before = [], array $after = [], string $origin = 'api'): void {
     try {
         $user = current_user(false);
-        $stmt = db()->prepare('INSERT INTO audit_logs (user_id, action, entity, entity_id, before_data, after_data, ip_address, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $stmt->execute([$user['id'] ?? null, $action, $entity, $entityId, json_encode(redact($before), JSON_UNESCAPED_UNICODE), json_encode(redact($after), JSON_UNESCAPED_UNICODE), client_ip(), $origin, now_utc()]);
+        $tenant = current_tenant(false);
+        $user = $user ?? platform_user(false);
+        $stmt = db()->prepare('INSERT INTO audit_logs (tenant_id, user_id, action, entity, entity_id, before_data, after_data, ip_address, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$tenant['id'] ?? null, $user['id'] ?? null, $action, $entity, $entityId, json_encode(redact($before), JSON_UNESCAPED_UNICODE), json_encode(redact($after), JSON_UNESCAPED_UNICODE), client_ip(), $origin, now_utc()]);
     } catch (Throwable $e) { log_debug('audit', 'Falha ao registrar auditoria', ['error' => $e->getMessage(), 'entity' => $entity]); }
 }
 function current_user(bool $required = true): ?array {
     start_session();
-    if (!empty($_SESSION['user'])) return $_SESSION['user'];
+    // A sessão só vale na loja (domínio) em que o usuário entrou.
+    $tenant = current_tenant(false);
+    if (!empty($_SESSION['user']) && $tenant && (int)($_SESSION['user']['tenant_id'] ?? 0) === (int)$tenant['id']) return $_SESSION['user'];
     if ($required) fail('Autenticação necessária.', 401);
+    return null;
+}
+function platform_user(bool $required = true): ?array {
+    start_session();
+    if (!empty($_SESSION['platform_user'])) return $_SESSION['platform_user'];
+    if ($required) fail('Acesso restrito ao administrador da plataforma.', 401);
     return null;
 }
 function has_permission(string $permission): bool {
@@ -125,13 +135,13 @@ function bearer_token(): string {
     $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     return preg_match('/Bearer\s+(.+)/i', $header, $m) ? trim($m[1]) : '';
 }
-function verify_site_access(): void { $provided=(string)($_SERVER['HTTP_X_SITE_TOKEN']??''); $expected=(string)env_value('SITE_PUBLIC_TOKEN',''); if($expected===''||$provided===''||!hash_equals($expected,$provided)) fail('Token público do site inválido.',401); rate_limit('site-write:'.client_ip(),(int)env_value('API_RATE_LIMIT','120')); }
+function verify_site_access(): void { $provided=(string)($_SERVER['HTTP_X_SITE_TOKEN']??''); $expected=(string)(current_tenant()['site_token_hash']??''); if($expected===''||$provided===''||!hash_equals($expected,hash('sha256',$provided))) fail('Token público do site inválido.',401); rate_limit('site-write:'.client_ip(),(int)env_value('API_RATE_LIMIT','120')); }
 function verify_api_access(bool $write = false): void {
     $key = $_SERVER['HTTP_X_API_KEY'] ?? ($_GET['api_key'] ?? '');
     $bearer = bearer_token();
-    $expectedKey = (string)env_value('ERP_API_KEY', '');
-    $expectedToken = (string)env_value('ERP_API_TOKEN', '');
-    $valid = ($expectedKey !== '' && hash_equals($expectedKey, (string)$key)) || ($expectedToken !== '' && hash_equals($expectedToken, $bearer));
+    // Cada loja tem a sua chave (guardada como hash). Aceita em X-API-Key ou Authorization: Bearer.
+    $expected = (string)(current_tenant()['api_key_hash'] ?? '');
+    $valid = $expected !== '' && ((is_string($key) && $key !== '' && hash_equals($expected, hash('sha256', $key))) || ($bearer !== '' && hash_equals($expected, hash('sha256', $bearer))));
     if (!$valid) fail('Credencial de API inválida.', 401);
     rate_limit('api:' . client_ip(), (int)env_value('API_RATE_LIMIT', '120'));
 }
@@ -149,3 +159,6 @@ function is_public_read(): bool { return method() === 'GET' && filter_var(env_va
 function safe_string(mixed $value, int $max = 255): string { $value = trim((string)$value); return function_exists('mb_substr') ? mb_substr($value, 0, $max) : substr($value, 0, $max); }
 function pagination(): array { $page = max(1, (int)($_GET['page'] ?? 1)); $perPage = min(100, max(1, (int)($_GET['per_page'] ?? 25))); return [$page, $perPage, ($page - 1) * $perPage]; }
 function table_exists(string $table): bool { return (bool)db()->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=" . db()->quote($table))->fetchColumn(); }
+
+require_once __DIR__ . '/tenant.php';
+require_once __DIR__ . '/store.php';

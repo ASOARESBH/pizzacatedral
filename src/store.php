@@ -14,20 +14,22 @@ declare(strict_types=1);
 const STORE_PUBLIC_SETTINGS = [
     'store_name', 'tagline', 'whatsapp', 'phone_display', 'address', 'city', 'instagram', 'ifood_url',
     'promo_title', 'promo_subtitle', 'promo_note', 'store_open', 'closed_message', 'opening_hours',
-    'pickup_enabled', 'delivery_unlisted', 'order_minimum', 'currency',
+    'pickup_enabled', 'delivery_unlisted', 'order_minimum', 'currency', 'logo_url', 'theme_color',
 ];
 
 function store_routes(array $segments): never {
     $action = $segments[1] ?? '';
-    rate_limit('store:' . client_ip(), (int)env_value('STORE_RATE_LIMIT', '90'));
+    rate_limit('store:' . tid() . ':' . client_ip(), (int)env_value('STORE_RATE_LIMIT', '90'));
     if ($action === 'bootstrap' && method() === 'GET') store_bootstrap();
     if ($action === 'checkout' && method() === 'POST') store_checkout(request_json());
     if ($action === 'track' && method() === 'GET') store_track((string)($segments[2] ?? $_GET['code'] ?? ''));
     fail('Rota da loja não encontrada.', 404);
 }
 
+function tenant_query(string $sql, array $params = []): array { $s = db()->prepare($sql); $s->execute([tid(), ...$params]); return $s->fetchAll(); }
+
 function store_settings(): array {
-    $rows = db()->query('SELECT setting_key, setting_value FROM settings')->fetchAll();
+    $q = db()->prepare('SELECT setting_key, setting_value FROM settings WHERE tenant_id=?'); $q->execute([tid()]); $rows = $q->fetchAll();
     $all = [];
     foreach ($rows as $row) $all[$row['setting_key']] = (string)$row['setting_value'];
     return $all;
@@ -38,14 +40,17 @@ function store_flag(array $settings, string $key, bool $default): bool {
     return filter_var($settings[$key], FILTER_VALIDATE_BOOLEAN);
 }
 
-function store_bootstrap(): never {
+function store_bootstrap(): never { ok(store_bootstrap_data()); }
+
+/** Dados da vitrine da loja atual (também embutidos no HTML pelo index.php). */
+function store_bootstrap_data(): array {
     $settings = store_settings();
     $public = [];
     foreach (STORE_PUBLIC_SETTINGS as $key) if (array_key_exists($key, $settings)) $public[$key] = $settings[$key];
 
-    $categories = db()->query('SELECT id,name,slug,display_order FROM categories WHERE active=1 ORDER BY display_order,name')->fetchAll();
-    $products = db()->query('SELECT p.id,p.category_id,p.name,p.slug,p.description,p.image_url,p.featured,p.display_order,c.slug category_slug FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 AND p.available=1 AND (c.id IS NULL OR c.active=1) ORDER BY c.display_order,p.display_order,p.name')->fetchAll();
-    $sizes = db()->query('SELECT id,product_id,name,slug,price,display_order FROM product_sizes WHERE active=1 ORDER BY display_order,price')->fetchAll();
+    $categories = tenant_query('SELECT id,name,slug,display_order FROM categories WHERE tenant_id=? AND active=1 ORDER BY display_order,name');
+    $products = tenant_query('SELECT p.id,p.category_id,p.name,p.slug,p.description,p.image_url,p.featured,p.display_order,c.slug category_slug FROM products p LEFT JOIN categories c ON c.id=p.category_id AND c.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.active=1 AND p.available=1 AND (c.id IS NULL OR c.active=1) ORDER BY c.display_order,p.display_order,p.name');
+    $sizes = tenant_query('SELECT id,product_id,name,slug,price,display_order FROM product_sizes WHERE tenant_id=? AND active=1 ORDER BY display_order,price');
     $byProduct = [];
     foreach ($sizes as $s) { $s['price'] = money($s['price']); $byProduct[(int)$s['product_id']][] = $s; }
     $catalog = [];
@@ -53,9 +58,9 @@ function store_bootstrap(): never {
         $p['sizes'] = $byProduct[(int)$p['id']] ?? [];
         if ($p['sizes']) $catalog[] = $p;
     }
-    $areas = db()->query('SELECT id,name,neighborhood,cep,delivery_fee,minimum_order,estimated_min,estimated_max FROM delivery_areas WHERE active=1 ORDER BY name')->fetchAll();
+    $areas = tenant_query('SELECT id,name,neighborhood,cep,delivery_fee,minimum_order,estimated_min,estimated_max FROM delivery_areas WHERE tenant_id=? AND active=1 ORDER BY name');
     foreach ($areas as &$a) { $a['delivery_fee'] = money($a['delivery_fee']); $a['minimum_order'] = money($a['minimum_order']); }
-    ok(['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas]);
+    return ['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas];
 }
 
 function store_normalize(string $value): string {
@@ -66,7 +71,7 @@ function store_normalize(string $value): string {
 
 /** Encontra a área de entrega pelo bairro (sem acento/maiúscula) ou pelo prefixo do CEP. */
 function store_find_area(string $neighborhood, string $cep): ?array {
-    $areas = db()->query('SELECT * FROM delivery_areas WHERE active=1')->fetchAll();
+    $areas = tenant_query('SELECT * FROM delivery_areas WHERE tenant_id=? AND active=1');
     $n = trim(store_normalize($neighborhood));
     $digits = preg_replace('/\D/', '', $cep) ?? '';
     foreach ($areas as $area) {
@@ -82,7 +87,7 @@ function store_find_area(string $neighborhood, string $cep): ?array {
 /** Monta os itens com preços oficiais. Pizza meio a meio cobra o maior preço entre os sabores. */
 function store_build_items(PDO $pdo, array $items): array {
     if (!$items || count($items) > 40) fail('O pedido precisa ter de 1 a 40 itens.', 422);
-    $sizeStmt = $pdo->prepare('SELECT ps.id size_id, ps.name size_name, ps.slug size_slug, ps.price, p.id product_id, p.name product_name FROM product_sizes ps JOIN products p ON p.id=ps.product_id WHERE p.id=? AND p.active=1 AND p.available=1 AND ps.active=1 AND (ps.slug=? OR ps.id=?) LIMIT 1');
+    $sizeStmt = $pdo->prepare('SELECT ps.id size_id, ps.name size_name, ps.slug size_slug, ps.price, p.id product_id, p.name product_name FROM product_sizes ps JOIN products p ON p.id=ps.product_id AND p.tenant_id=ps.tenant_id WHERE p.tenant_id=? AND p.id=? AND p.active=1 AND p.available=1 AND ps.active=1 AND (ps.slug=? OR ps.id=?) LIMIT 1');
     $result = []; $subtotal = 0.0;
     foreach ($items as $item) {
         if (!is_array($item)) fail('Item inválido.', 422);
@@ -93,7 +98,7 @@ function store_build_items(PDO $pdo, array $items): array {
         $qty = max(1, min(20, (int)($item['quantity'] ?? 1)));
         $parts = [];
         foreach ($flavors as $productId) {
-            $sizeStmt->execute([$productId, $sizeKey, ctype_digit($sizeKey) ? (int)$sizeKey : 0]);
+            $sizeStmt->execute([tid(), $productId, $sizeKey, ctype_digit($sizeKey) ? (int)$sizeKey : 0]);
             $row = $sizeStmt->fetch();
             if (!$row) fail('Um dos itens não está disponível nesse tamanho.', 422, ['product_id' => $productId, 'size' => $sizeKey]);
             $parts[] = $row;
@@ -179,39 +184,39 @@ function store_checkout(array $data): never {
     $pdo->beginTransaction();
     try {
         if ($idem !== '') {
-            $s = $pdo->prepare('SELECT id, external_order_id, total FROM orders WHERE idempotency_key=? LIMIT 1');
-            $s->execute([$idem]);
+            $s = $pdo->prepare('SELECT id, external_order_id, total FROM orders WHERE tenant_id=? AND idempotency_key=? LIMIT 1');
+            $s->execute([tid(), $idem]);
             if ($found = $s->fetch()) { $pdo->rollBack(); ok(['id' => (int)$found['id'], 'code' => substr((string)$found['external_order_id'], 5), 'total' => money($found['total']), 'duplicate' => true]); }
         }
-        $s = $pdo->prepare('SELECT id FROM customers WHERE phone=? LIMIT 1');
-        $s->execute([$phone]);
+        $s = $pdo->prepare('SELECT id FROM customers WHERE tenant_id=? AND phone=? LIMIT 1');
+        $s->execute([tid(), $phone]);
         $customerId = (int)($s->fetchColumn() ?: 0);
         if ($customerId) {
-            $pdo->prepare('UPDATE customers SET name=?, whatsapp=?, updated_at=? WHERE id=?')->execute([$name, $phone, now_utc(), $customerId]);
+            $pdo->prepare('UPDATE customers SET name=?, whatsapp=?, updated_at=? WHERE id=? AND tenant_id=?')->execute([$name, $phone, now_utc(), $customerId, tid()]);
         } else {
-            $pdo->prepare('INSERT INTO customers(name,phone,whatsapp,created_at,updated_at) VALUES(?,?,?,?,?)')->execute([$name, $phone, $phone, now_utc(), now_utc()]);
+            $pdo->prepare('INSERT INTO customers(tenant_id,name,phone,whatsapp,created_at,updated_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $name, $phone, $phone, now_utc(), now_utc()]);
             $customerId = (int)$pdo->lastInsertId();
         }
         if ($address) {
-            $s = $pdo->prepare('SELECT id FROM customer_addresses WHERE customer_id=? AND street=? AND number=? LIMIT 1');
-            $s->execute([$customerId, $address['street'], $address['number']]);
+            $s = $pdo->prepare('SELECT id FROM customer_addresses WHERE tenant_id=? AND customer_id=? AND street=? AND number=? LIMIT 1');
+            $s->execute([tid(), $customerId, $address['street'], $address['number']]);
             if (!$s->fetchColumn()) {
-                $pdo->prepare('INSERT INTO customer_addresses(customer_id,label,street,number,complement,neighborhood,city,state,cep,reference,is_default,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-                    ->execute([$customerId, 'Loja virtual', $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
+                $pdo->prepare('INSERT INTO customer_addresses(tenant_id,customer_id,label,street,number,complement,neighborhood,city,state,cep,reference,is_default,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                    ->execute([tid(), $customerId, 'Loja virtual', $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
             }
         }
         $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor];
-        $pdo->prepare('INSERT INTO orders(external_order_id,idempotency_key,customer_id,status,subtotal,discount,delivery_fee,total,payment_method,payment_status,delivery_area_id,delivery_address,notes,source,utm,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute(['loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, 'pending', $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), 'loja', json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
+        $pdo->prepare('INSERT INTO orders(tenant_id,external_order_id,idempotency_key,customer_id,status,subtotal,discount,delivery_fee,total,payment_method,payment_status,delivery_area_id,delivery_address,notes,source,utm,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([tid(), 'loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, 'pending', $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), 'loja', json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
         $orderId = (int)$pdo->lastInsertId();
-        $itemStmt = $pdo->prepare('INSERT INTO order_items(order_id,product_id,size_id,name,quantity,unit_price,line_total,created_at) VALUES(?,?,?,?,?,?,?,?)');
-        foreach ($items as $it) $itemStmt->execute([$orderId, $it['product_id'], $it['size_id'], $it['name'], $it['quantity'], $it['unit_price'], $it['line_total'], now_utc()]);
-        $pdo->prepare('INSERT INTO payments(order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?)')->execute([$orderId, $payment, 'pending', $total, now_utc(), now_utc()]);
+        $itemStmt = $pdo->prepare('INSERT INTO order_items(tenant_id,order_id,product_id,size_id,name,quantity,unit_price,line_total,created_at) VALUES(?,?,?,?,?,?,?,?,?)');
+        foreach ($items as $it) $itemStmt->execute([tid(), $orderId, $it['product_id'], $it['size_id'], $it['name'], $it['quantity'], $it['unit_price'], $it['line_total'], now_utc()]);
+        $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $orderId, $payment, 'pending', $total, now_utc(), now_utc()]);
         if ($coupon) {
-            $pdo->prepare('UPDATE coupons SET usage_count=usage_count+1, updated_at=? WHERE id=?')->execute([now_utc(), $coupon['id']]);
-            $pdo->prepare('INSERT INTO coupon_redemptions(coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?)')->execute([$coupon['id'], $orderId, $customerId, $discount, now_utc()]);
+            $pdo->prepare('UPDATE coupons SET usage_count=usage_count+1, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $coupon['id'], tid()]);
+            $pdo->prepare('INSERT INTO coupon_redemptions(tenant_id,coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $coupon['id'], $orderId, $customerId, $discount, now_utc()]);
         }
-        $pdo->prepare('UPDATE customers SET total_orders=total_orders+1,last_order_at=?,updated_at=? WHERE id=?')->execute([now_utc(), now_utc(), $customerId]);
+        $pdo->prepare('UPDATE customers SET total_orders=total_orders+1,last_order_at=?,updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), now_utc(), $customerId, tid()]);
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 
@@ -229,13 +234,13 @@ function store_checkout(array $data): never {
 function store_track(string $code): never {
     $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $code) ?? '');
     if (strlen($code) !== 8) fail('Código de pedido inválido.', 422);
-    $s = db()->prepare('SELECT id,status,total,delivery_fee,created_at,updated_at,delivery_address FROM orders WHERE external_order_id=? LIMIT 1');
-    $s->execute(['loja-' . $code]);
+    $s = db()->prepare('SELECT id,status,total,delivery_fee,created_at,updated_at,delivery_address FROM orders WHERE tenant_id=? AND external_order_id=? LIMIT 1');
+    $s->execute([tid(), 'loja-' . $code]);
     $order = $s->fetch();
     if (!$order) fail('Pedido não encontrado.', 404);
     $snapshot = json_decode((string)$order['delivery_address'], true) ?: [];
-    $i = db()->prepare('SELECT name,quantity,line_total FROM order_items WHERE order_id=?');
-    $i->execute([$order['id']]);
+    $i = db()->prepare('SELECT name,quantity,line_total FROM order_items WHERE tenant_id=? AND order_id=?');
+    $i->execute([tid(), $order['id']]);
     ok(['id' => (int)$order['id'], 'code' => $code, 'status' => $order['status'], 'total' => money($order['total']), 'created_at' => $order['created_at'], 'updated_at' => $order['updated_at'], 'fulfillment' => $snapshot['fulfillment'] ?? 'delivery', 'items' => $i->fetchAll()]);
 }
 
@@ -243,12 +248,12 @@ function store_track(string $code): never {
 
 function admin_catalog(): never {
     require_permission('catalog.view');
-    $products = db()->query('SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 ORDER BY c.display_order,p.display_order,p.name')->fetchAll();
-    $sizes = db()->query('SELECT * FROM product_sizes WHERE active=1 ORDER BY display_order,price')->fetchAll();
+    $products = tenant_query('SELECT p.*, c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id AND c.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.active=1 ORDER BY c.display_order,p.display_order,p.name');
+    $sizes = tenant_query('SELECT * FROM product_sizes WHERE tenant_id=? AND active=1 ORDER BY display_order,price');
     $by = [];
     foreach ($sizes as $s) $by[(int)$s['product_id']][] = $s;
     foreach ($products as &$p) $p['sizes'] = $by[(int)$p['id']] ?? [];
-    $categories = db()->query('SELECT * FROM categories WHERE active=1 ORDER BY display_order,name')->fetchAll();
+    $categories = tenant_query('SELECT * FROM categories WHERE tenant_id=? AND active=1 ORDER BY display_order,name');
     ok(['products' => $products, 'categories' => $categories]);
 }
 
@@ -259,21 +264,22 @@ function admin_catalog_save(?int $id): never {
     $pdo = db();
     $fields = ['category_id' => (int)($d['category_id'] ?? 0) ?: null, 'name' => safe_string($d['name'] ?? '', 120), 'description' => safe_string($d['description'] ?? '', 600), 'image_url' => safe_string($d['image_url'] ?? '', 255), 'available' => !empty($d['available']) ? 1 : 0, 'featured' => !empty($d['featured']) ? 1 : 0, 'display_order' => (int)($d['display_order'] ?? 0)];
     if ($fields['name'] === '') fail('Informe o nome do produto.', 422);
+    if ($fields['category_id']) { $c = $pdo->prepare('SELECT COUNT(*) FROM categories WHERE id=? AND tenant_id=?'); $c->execute([$fields['category_id'], tid()]); if (!(int)$c->fetchColumn()) fail('Categoria inválida.', 422); }
     $sizes = array_values(array_filter((array)($d['sizes'] ?? []), fn($s) => is_array($s) && trim((string)($s['name'] ?? '')) !== ''));
     if (!$sizes) fail('Cadastre pelo menos um tamanho com preço.', 422);
     $pdo->beginTransaction();
     try {
         $before = [];
         if ($id) {
-            $s = $pdo->prepare('SELECT * FROM products WHERE id=? AND active=1'); $s->execute([$id]); $before = $s->fetch() ?: fail('Produto não encontrado.', 404);
+            $s = $pdo->prepare('SELECT * FROM products WHERE id=? AND tenant_id=? AND active=1'); $s->execute([$id, tid()]); $before = $s->fetch() ?: fail('Produto não encontrado.', 404);
             $set = implode(',', array_map(fn($k) => "$k=?", array_keys($fields)));
-            $pdo->prepare("UPDATE products SET $set, updated_at=? WHERE id=?")->execute([...array_values($fields), now_utc(), $id]);
+            $pdo->prepare("UPDATE products SET $set, updated_at=? WHERE id=? AND tenant_id=?")->execute([...array_values($fields), now_utc(), $id, tid()]);
         } else {
             $slug = normalize_slug($fields['name']); $base = $slug; $n = 2;
-            $chk = $pdo->prepare('SELECT COUNT(*) FROM products WHERE slug=?');
-            while (true) { $chk->execute([$slug]); if (!(int)$chk->fetchColumn()) break; $slug = $base . '-' . $n++; }
+            $chk = $pdo->prepare('SELECT COUNT(*) FROM products WHERE tenant_id=? AND slug=?');
+            while (true) { $chk->execute([tid(), $slug]); if (!(int)$chk->fetchColumn()) break; $slug = $base . '-' . $n++; }
             $cols = array_keys($fields);
-            $pdo->prepare('INSERT INTO products(' . implode(',', $cols) . ',slug,created_at,updated_at) VALUES(' . implode(',', array_fill(0, count($cols), '?')) . ',?,?,?)')->execute([...array_values($fields), $slug, now_utc(), now_utc()]);
+            $pdo->prepare('INSERT INTO products(tenant_id,' . implode(',', $cols) . ',slug,created_at,updated_at) VALUES(?,' . implode(',', array_fill(0, count($cols), '?')) . ',?,?,?)')->execute([tid(), ...array_values($fields), $slug, now_utc(), now_utc()]);
             $id = (int)$pdo->lastInsertId();
         }
         $keep = [];
@@ -283,15 +289,16 @@ function admin_catalog_save(?int $id): never {
             $sslug = normalize_slug(safe_string($s['slug'] ?? '', 40) ?: $sname) ?: 'unico';
             $sid = (int)($s['id'] ?? 0);
             if ($sid) {
-                $pdo->prepare('UPDATE product_sizes SET name=?, slug=?, price=?, display_order=?, active=1, updated_at=? WHERE id=? AND product_id=?')->execute([$sname, $sslug, $price, $i + 1, now_utc(), $sid, $id]);
+                $u = $pdo->prepare('UPDATE product_sizes SET name=?, slug=?, price=?, display_order=?, active=1, updated_at=? WHERE id=? AND product_id=? AND tenant_id=?'); $u->execute([$sname, $sslug, $price, $i + 1, now_utc(), $sid, $id, tid()]);
+                if (!$u->rowCount()) { $chk2 = $pdo->prepare('SELECT COUNT(*) FROM product_sizes WHERE id=? AND product_id=? AND tenant_id=?'); $chk2->execute([$sid, $id, tid()]); if (!(int)$chk2->fetchColumn()) fail('Tamanho inválido.', 422); }
             } else {
-                $pdo->prepare('INSERT INTO product_sizes(product_id,name,slug,price,display_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)')->execute([$id, $sname, $sslug, $price, $i + 1, now_utc(), now_utc()]);
+                $pdo->prepare('INSERT INTO product_sizes(tenant_id,product_id,name,slug,price,display_order,active,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)')->execute([tid(), $id, $sname, $sslug, $price, $i + 1, now_utc(), now_utc()]);
                 $sid = (int)$pdo->lastInsertId();
             }
             $keep[] = $sid;
         }
         $marks = implode(',', array_fill(0, count($keep), '?'));
-        $pdo->prepare("UPDATE product_sizes SET active=0, updated_at=? WHERE product_id=? AND id NOT IN ($marks)")->execute([now_utc(), $id, ...$keep]);
+        $pdo->prepare("UPDATE product_sizes SET active=0, updated_at=? WHERE tenant_id=? AND product_id=? AND id NOT IN ($marks)")->execute([now_utc(), tid(), $id, ...$keep]);
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
     audit($before ? 'update' : 'create', 'product', $id, $before, $d, 'panel');
@@ -305,9 +312,9 @@ function admin_bulk_price(): never {
     $price = money(str_replace(',', '.', (string)$d['price']));
     if ($price <= 0) fail('Preço inválido.', 422);
     $categoryId = (int)($d['category_id'] ?? 0);
-    $sql = 'UPDATE product_sizes SET price=?, updated_at=? WHERE active=1 AND slug=?' . ($categoryId ? ' AND product_id IN (SELECT id FROM products WHERE category_id=?)' : '');
+    $sql = 'UPDATE product_sizes SET price=?, updated_at=? WHERE tenant_id=? AND active=1 AND slug=?' . ($categoryId ? ' AND product_id IN (SELECT id FROM products WHERE tenant_id=? AND category_id=?)' : '');
     $s = db()->prepare($sql);
-    $s->execute($categoryId ? [$price, now_utc(), normalize_slug((string)$d['size_slug']), $categoryId] : [$price, now_utc(), normalize_slug((string)$d['size_slug'])]);
+    $s->execute($categoryId ? [$price, now_utc(), tid(), normalize_slug((string)$d['size_slug']), tid(), $categoryId] : [$price, now_utc(), tid(), normalize_slug((string)$d['size_slug'])]);
     audit('bulk_price', 'product_sizes', null, [], $d, 'panel');
     ok(['updated' => $s->rowCount()]);
 }
@@ -318,16 +325,16 @@ function admin_settings(): never {
     if (method() !== 'PUT' && method() !== 'POST') fail('Método não suportado.', 405);
     $d = request_json();
     $pdo = db(); $before = store_settings();
-    $sel = $pdo->prepare('SELECT id FROM settings WHERE setting_key=?');
-    $upd = $pdo->prepare('UPDATE settings SET setting_value=?, updated_at=? WHERE setting_key=?');
-    $ins = $pdo->prepare('INSERT INTO settings(setting_key,setting_value,is_public,updated_at) VALUES(?,?,?,?)');
+    $sel = $pdo->prepare('SELECT id FROM settings WHERE tenant_id=? AND setting_key=?');
+    $upd = $pdo->prepare('UPDATE settings SET setting_value=?, updated_at=? WHERE tenant_id=? AND setting_key=?');
+    $ins = $pdo->prepare('INSERT INTO settings(tenant_id,setting_key,setting_value,is_public,updated_at) VALUES(?,?,?,?,?)');
     $changed = [];
     foreach ($d as $key => $value) {
         if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{1,59}$/', $key) || is_array($value)) continue;
         $value = safe_string((string)$value, 1000);
-        $sel->execute([$key]);
-        if ($sel->fetchColumn()) $upd->execute([$value, now_utc(), $key]);
-        else $ins->execute([$key, $value, in_array($key, STORE_PUBLIC_SETTINGS, true) ? 1 : 0, now_utc()]);
+        $sel->execute([tid(), $key]);
+        if ($sel->fetchColumn()) $upd->execute([$value, now_utc(), tid(), $key]);
+        else $ins->execute([tid(), $key, $value, in_array($key, STORE_PUBLIC_SETTINGS, true) ? 1 : 0, now_utc()]);
         $changed[$key] = $value;
     }
     audit('update', 'settings', null, array_intersect_key($before, $changed), $changed, 'panel');
@@ -344,10 +351,34 @@ function admin_upload(): never {
     $info = @getimagesize($f['tmp_name']);
     $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$info['mime'] ?? ''] ?? null;
     if (!$info || !$ext) fail('Formato aceito: JPG, PNG ou WEBP.', 422);
-    $dir = APP_ROOT . '/assets/uploads';
+    $slug = preg_replace('/[^a-z0-9-]/', '', (string)current_tenant()['slug']) ?: 'loja';
+    $dir = APP_ROOT . '/assets/uploads/' . $slug;
     if (!is_dir($dir)) mkdir($dir, 0775, true);
     $name = gmdate('Ymd') . '-' . bin2hex(random_bytes(6)) . '.' . $ext;
     if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) fail('Não foi possível salvar a imagem.', 500);
     audit('upload', 'media', null, [], ['file' => $name], 'panel');
-    ok(['url' => 'assets/uploads/' . $name], 201);
+    ok(['url' => 'assets/uploads/' . $slug . '/' . $name], 201);
+}
+
+/** Credenciais de integração da loja (API key, token do site, segredo de webhook). */
+function admin_integration(): never {
+    require_permission('integrations.manage');
+    $t = current_tenant();
+    if (method() === 'GET') {
+        $d = db()->prepare('SELECT domain, is_primary FROM tenant_domains WHERE tenant_id=? ORDER BY is_primary DESC, domain'); $d->execute([$t['id']]);
+        ok(['tenant' => ['name' => $t['name'], 'slug' => $t['slug'], 'plan' => $t['plan']], 'domains' => $d->fetchAll(), 'webhook_url' => $t['webhook_url'], 'has_api_key' => (bool)$t['api_key_hash']]);
+    }
+    if (method() === 'POST' && ($_GET['action'] ?? '') === 'rotate') {
+        require_permission('admin.manage');
+        $keys = rotate_tenant_keys((int)$t['id']);
+        audit('rotate_keys', 'tenant', (int)$t['id'], [], [], 'panel');
+        ok($keys + ['warning' => 'Guarde estas credenciais agora: elas não serão exibidas novamente.']);
+    }
+    if (method() === 'PUT') {
+        $d = request_json(); $url = safe_string($d['webhook_url'] ?? '', 500);
+        if ($url !== '' && !filter_var($url, FILTER_VALIDATE_URL)) fail('URL de webhook inválida.', 422);
+        db()->prepare('UPDATE tenants SET webhook_url=?, updated_at=? WHERE id=?')->execute([$url, now_utc(), $t['id']]);
+        ok(['webhook_url' => $url]);
+    }
+    fail('Método não suportado.', 405);
 }

@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Pizza Catedral ERP API
   version: 1.0.0
-  description: API REST segura entre o site comercial e o ERP operacional.
+  description: API REST multi-tenant. A loja é identificada pelo domínio (Host) da requisição; credenciais (X-API-Key/Bearer, X-Site-Token, segredo de webhook) são de cada loja.
 servers:
   - url: https://pizzacatedral.com.br/api/v1
     description: Produção
@@ -12,6 +12,8 @@ security:
   - ApiKeyAuth: []
   - BearerAuth: []
 tags:
+  - name: Platform
+    description: Administração da plataforma (sessão de super admin + CSRF)
   - name: Store
     description: Loja virtual da página inicial (pública, mesmo domínio)
   - name: Catalog
@@ -20,6 +22,35 @@ tags:
   - name: Delivery
   - name: Coupons
 paths:
+  /platform/login:
+    post:
+      security: []
+      tags: [Platform]
+      summary: Login do administrador da plataforma
+      responses:
+        '200': {description: Sessão iniciada e csrf_token}
+  /platform/tenants:
+    get:
+      security: []
+      tags: [Platform]
+      summary: Lista as lojas com domínios e indicadores
+      responses:
+        '200': {description: Lojas}
+    post:
+      security: []
+      tags: [Platform]
+      summary: Cria loja (domínios, administrador, cardápio modelo opcional); devolve credenciais uma única vez
+      responses:
+        '201': {description: Loja criada}
+  /platform/tenants/{id}:
+    put:
+      security: []
+      tags: [Platform]
+      summary: Altera nome, status (active/suspended), plano, observações e domínios
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer}}
+      responses:
+        '200': {description: Loja atualizada}
   /store/bootstrap:
     get:
       security: []

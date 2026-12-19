@@ -55,6 +55,7 @@ try {
     $tenant = current_tenant(true);
     if ($resource === 'auth') auth_routes($segments);
     if ($tenant['status'] !== 'active' && !current_user(false)) fail('Esta loja está temporariamente indisponível.', 403);
+    if ($resource === 'payments' && ($segments[1] ?? '') === 'mercadopago') mp_webhook_route();
     if ($resource === 'store') store_routes($segments);
     if ($resource === 'webhooks') incoming_webhook($segments);
 
@@ -92,6 +93,7 @@ try {
             if ($action === 'upload') admin_upload();
             if ($action === 'integration') admin_integration();
             if ($action === 'delivery') admin_delivery_route($segments);
+            if ($action === 'mercadopago') admin_mercadopago_route();
             admin_route($segments); break;
         case 'sync': sync_route(); break;
         default: fail('Endpoint não encontrado.', 404);
@@ -204,6 +206,7 @@ function save_address(int $customerId, array $a): void {
 
 function orders_route(?int $id, string $sub): never {
     if ($id && $sub === 'cancel' && method() === 'POST') transition_order($id, 'cancelled');
+    if ($id && $sub === 'payment' && method() === 'POST') { current_user(true); admin_order_payment($id, request_json()); }
     if ($id && $sub === 'status' && method() === 'POST') { $d = request_json(); validate_required($d, ['status']); transition_order($id, safe_string($d['status'], 30)); }
     if ($id && method() === 'GET') {
         $stmt = db()->prepare('SELECT o.*,c.name customer_name,c.phone customer_phone,da.name delivery_area_name,d.name driver_name FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id LEFT JOIN delivery_areas da ON da.id=o.delivery_area_id AND da.tenant_id=o.tenant_id LEFT JOIN deliveries de ON de.order_id=o.id AND de.tenant_id=o.tenant_id LEFT JOIN drivers d ON d.id=de.driver_id AND d.tenant_id=o.tenant_id WHERE o.id=? AND o.tenant_id=?');

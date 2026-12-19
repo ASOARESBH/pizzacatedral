@@ -68,7 +68,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/brands.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/solid.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/regular.min.css">
-<link rel="stylesheet" href="css/store.css?v=6">
+<link rel="stylesheet" href="css/store.css?v=7">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -191,14 +191,18 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
               <p class="fee-msg" id="feeMsg" role="status" aria-live="polite"></p>
             </div>
 
-            <fieldset>
-              <legend>Pagamento <small>(na entrega ou retirada)</small></legend>
-              <div class="seg">
-                <label><input type="radio" name="payment_method" value="pix" checked><span>Pix</span></label>
-                <label><input type="radio" name="payment_method" value="card"><span>Cartão</span></label>
-                <label><input type="radio" name="payment_method" value="cash"><span>Dinheiro</span></label>
+            <fieldset id="payBox">
+              <legend>Pagamento</legend>
+              <div class="pay-group hidden" id="payOnline">
+                <p class="pay-title"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Pagar agora com <b>Mercado Pago</b> <span class="pay-tag">recomendado</span></p>
+                <div class="pay-opts" id="payOnlineOpts"></div>
+              </div>
+              <div class="pay-group" id="payDelivery">
+                <p class="pay-title"><i class="fa-solid fa-motorcycle" aria-hidden="true"></i> Pagar na entrega ou retirada</p>
+                <div class="pay-opts" id="payDeliveryOpts"></div>
               </div>
             </fieldset>
+            <label class="f hidden" id="emailBox">E-mail <small>(para o comprovante do Mercado Pago)</small><input name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com"></label>
             <label class="f hidden" id="changeBox">Troco para quanto?<input name="change_for" inputmode="decimal" placeholder="Ex.: 100"></label>
 
             <div class="coupon">
@@ -220,6 +224,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=6"></script>
+<script src="js/store.js?v=7"></script>
 </body>
 </html>

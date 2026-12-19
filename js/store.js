@@ -46,7 +46,7 @@
     set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)); } catch (e) { /* modo privado */ } }
   };
 
-  const S = { quote: null, quoteKey: '', quoteTimer: null, cepDone: '', tab: null, settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
+  const S = { payments: null, payPoll: null, brick: null, quote: null, quoteKey: '', quoteTimer: null, cepDone: '', tab: null, settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
 
   async function api(route, opts = {}) {
     const headers = { ...(opts.headers || {}) };
@@ -71,6 +71,8 @@
     else try { data = await api('store/bootstrap'); S.apiOk = true; }
     catch (e) { data = FALLBACK; S.apiOk = false; console.warn('[loja] usando cardápio de contingência:', e.message); }
     S.settings = data.settings || {}; S.categories = data.categories || []; S.products = data.products || []; S.areas = data.delivery_areas || [];
+    S.payments = data.payments || { online: { pix: false, card: false }, delivery: { cash: true, card: true, pix: true } };
+    renderPayOptions();
     S.cart = S.cart.filter(l => l.flavors.every(id => sizeOf(product(id), l.size)));
     const pizzaSizes = sizeSlugs();
     if (pizzaSizes.length && !pizzaSizes.includes(S.size)) S.size = pizzaSizes[pizzaSizes.length - 1];
@@ -327,17 +329,17 @@
     $('#sheetTitle').textContent = view === 'cart' ? 'Seu pedido' : 'Acompanhar pedido';
     $('#panel').classList.add('open'); $('#panel').setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden';
   }
-  function closePanel() { $('#panel').classList.remove('open'); $('#panel').setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; clearInterval(S.pollTimer); }
+  function closePanel() { clearInterval(S.payPoll); $('#panel').classList.remove('open'); $('#panel').setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; clearInterval(S.pollTimer); }
 
   /* ---------- Checkout ---------- */
   function restoreForm() {
     const saved = store.get('customer', {}); const f = $('#checkout');
-    ['name', 'phone', 'neighborhood', 'cep', 'street', 'number', 'complement', 'reference', 'city', 'state'].forEach(k => { if (saved[k]) f[k].value = saved[k]; });
+    ['name', 'phone', 'email', 'neighborhood', 'cep', 'street', 'number', 'complement', 'reference', 'city', 'state'].forEach(k => { if (saved[k]) f[k].value = saved[k]; });
     if (saved.cep) S.cepDone = String(saved.cep).replace(/\D/g, '');
   }
   function readForm() {
     const f = $('#checkout'); const v = k => f[k].value.trim();
-    return { name: v('name'), phone: v('phone'), fulfillment: f.fulfillment.value, payment_method: f.payment_method.value, change_for: v('change_for'), coupon_code: v('coupon_code'), notes: v('notes'),
+    return { name: v('name'), phone: v('phone'), fulfillment: f.fulfillment.value, payment_method: (f.querySelector('[name=payment_method]:checked') || {}).value || '', email: v('email'), change_for: v('change_for'), coupon_code: v('coupon_code'), notes: v('notes'),
       address: { neighborhood: v('neighborhood'), cep: v('cep'), street: v('street'), number: v('number'), complement: v('complement'), reference: v('reference'), city: v('city'), state: v('state') } };
   }
   function validate(d) {
@@ -358,8 +360,11 @@
     if (!S.cart.length) return;
     const d = readForm(); const msg = validate(d);
     if (msg) { err.textContent = msg; err.classList.remove('hidden'); return; }
-    store.set('customer', { name: d.name, phone: d.phone, ...d.address });
-    const payload = { customer: { name: d.name, phone: d.phone }, fulfillment: d.fulfillment, address: d.fulfillment === 'delivery' ? d.address : undefined,
+    if (!d.payment_method) { err.textContent = 'Escolha a forma de pagamento.'; err.classList.remove('hidden'); return; }
+    if (d.payment_method === 'mp_pix' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) { $('#checkout').email.classList.add('bad'); $('#checkout').email.focus(); err.textContent = 'Informe seu e-mail para receber o Pix.'; err.classList.remove('hidden'); return; }
+    if (d.payment_method.startsWith('mp_') && d.fulfillment === 'delivery' && S.quote && S.quote.pending) { err.textContent = 'A taxa do seu endereço ainda precisa ser confirmada pela loja. Para pagar online, confira CEP e número; ou escolha pagar na entrega.'; err.classList.remove('hidden'); return; }
+    store.set('customer', { name: d.name, phone: d.phone, email: d.email, ...d.address });
+    const payload = { customer: { name: d.name, phone: d.phone, email: d.email }, fulfillment: d.fulfillment, address: d.fulfillment === 'delivery' ? d.address : undefined,
       payment_method: d.payment_method, change_for: d.payment_method === 'cash' ? d.change_for : '', coupon_code: d.coupon_code, notes: d.notes, utm: utm(),
       items: S.cart.map(l => ({ flavors: l.flavors, size: l.size, quantity: l.qty })) };
     const btn = $('#sendBtn'); btn.disabled = true; btn.textContent = 'Enviando…';
@@ -379,10 +384,10 @@
         err.textContent = 'Não conseguimos registrar online agora, então abrimos o WhatsApp da loja com o seu pedido.';
       } else { err.textContent = e.message; if (e.details?.field && $('#checkout')[e.details.field]) $('#checkout')[e.details.field].classList.add('bad'); }
       err.classList.remove('hidden');
-    } finally { btn.disabled = !flag('store_open'); btn.textContent = flag('store_open') ? 'Fazer pedido' : 'Loja fechada no momento'; }
+    } finally { btn.disabled = !flag('store_open'); payMethodChanged(); }
   }
 
-  const PAY = { pix: 'Pix', card: 'Cartão', cash: 'Dinheiro' };
+  const PAY = { pix: 'Pix na entrega', card: 'Cartão na entrega', cash: 'Dinheiro', mp_pix: 'Pix (Mercado Pago)', mp_card: 'Cartão online (Mercado Pago)' };
   function waText(order, d) {
     const lines = order ? order.items.map(i => `• ${i.quantity}x ${i.name} – ${brl(i.line_total)}`) : S.cart.map(l => { const [nm, sz] = lineName(l); return `• ${l.qty}x ${nm}${sz ? ' (' + sz + ')' : ''} – ${brl(linePrice(l) * l.qty)}`; });
     let m = `🍕 *PEDIDO${order ? ' #' + order.id + ' (código ' + order.code + ')' : ''} – ${(S.settings.store_name || 'PIZZA CATEDRAL').toUpperCase()}*\n\n${lines.join('\n')}\n`;
@@ -391,7 +396,7 @@
     m += `\n\n👤 ${d.name} · ${d.phone}`;
     if (d.fulfillment === 'pickup') m += '\n🏠 Retirada no local';
     else { const a = d.address; m += `\n📍 ${a.street}, ${a.number}${a.complement ? ' – ' + a.complement : ''} – ${a.neighborhood}${a.reference ? ' (ref.: ' + a.reference + ')' : ''}`; }
-    m += `\n💳 ${PAY[d.payment_method]}${d.payment_method === 'cash' && d.change_for ? ' (troco p/ R$ ' + d.change_for + ')' : ''}`;
+    m += `\n💳 ${PAY[d.payment_method] || d.payment_method}${d.payment_method === 'cash' && d.change_for ? ' (troco p/ R$ ' + d.change_for + ')' : ''}${order && order.payment && order.payment.payment_status === 'paid' ? ' — PAGO ✔' : ''}`;
     if (d.notes) m += `\n📝 ${d.notes}`;
     return m;
   }
@@ -406,6 +411,7 @@
   }
   function showDone(order) {
     $('#doneView').innerHTML = `<div class="done"><div class="big">🎉</div><h3>Pedido #${order.id} recebido!</h3><p>Guarde o código do seu pedido:</p><span class="code">${esc(order.code)}</span>
+      <div id="payArea"></div>
       ${order.fee_pending ? '<p>A taxa de entrega do seu bairro será confirmada pela loja.</p>' : order.area ? `<p>Previsão: ${order.area.estimated_min}–${order.area.estimated_max} min</p>` : ''}
       <div id="trackBox">${timeline(order.status, order.fulfillment)}</div>
       <div class="items">${order.items.map(i => `<div><span>${i.quantity}x ${esc(i.name)}</span><span>${brl(i.line_total)}</span></div>`).join('')}
@@ -417,15 +423,19 @@
     $('#waDone').onclick = e => { e.preventDefault(); sendWhatsApp(waText(order, order.customer)); };
     $('#trackLink').classList.remove('hidden');
     openPanel('done'); poll(order.code, order.fulfillment);
+    S.lastOrder = order;
+    renderPayment(order.code, order.payment || {}, order.total, order.customer && order.customer.email);
   }
   async function openTrack(code) {
     $('#doneView').innerHTML = '<p class="loading">Buscando seu pedido…</p>'; openPanel('done');
     try {
       const o = await api('store/track/' + encodeURIComponent(code));
       $('#doneView').innerHTML = `<div class="done"><h3>Pedido #${o.id}</h3><span class="code">${esc(o.code)}</span><div id="trackBox">${timeline(o.status, o.fulfillment)}</div>
+        <div id="payArea"></div>
         <div class="items">${o.items.map(i => `<div><span>${i.quantity}x ${esc(i.name)}</span><span>${brl(i.line_total)}</span></div>`).join('')}<div><b>Total</b><b>${brl(o.total)}</b></div></div>
         <button type="button" class="ghost-btn" data-close>Voltar ao cardápio</button></div>`;
       poll(o.code, o.fulfillment);
+      try { const pv = await api('store/payment/' + encodeURIComponent(o.code)); renderPayment(o.code, pv, o.total, (store.get('customer', {}) || {}).email); } catch (e) { /* sem pagamento */ }
     } catch (e) { $('#doneView').innerHTML = `<div class="done"><p class="err">${esc(e.message)}</p><button type="button" class="ghost-btn" data-close>Voltar</button></div>`; }
   }
   function poll(code, fulfillment) {
@@ -433,6 +443,114 @@
     S.pollTimer = setInterval(async () => {
       try { const o = await api('store/track/' + code); const box = $('#trackBox'); if (box) box.innerHTML = timeline(o.status, fulfillment); if (['delivered', 'cancelled'].includes(o.status)) clearInterval(S.pollTimer); } catch (e) { /* tenta de novo */ }
     }, 20000);
+  }
+
+  /* ---------- Formas de pagamento ---------- */
+  const PAY_UI = {
+    mp_pix: ['fa-brands fa-pix', 'Pix', 'aprovado na hora'], mp_card: ['fa-regular fa-credit-card', 'Cartão', 'crédito ou débito'],
+    cash: ['fa-solid fa-money-bill-wave', 'Dinheiro', 'troco se precisar'], card: ['fa-regular fa-credit-card', 'Cartão', 'na maquininha'], pix: ['fa-brands fa-pix', 'Pix', 'na entrega']
+  };
+  function renderPayOptions() {
+    const p = S.payments; const prev = (document.querySelector('[name=payment_method]:checked') || {}).value;
+    const opt = m => `<label class="pay-opt"><input type="radio" name="payment_method" value="${m}"><span><i class="${PAY_UI[m][0]}" aria-hidden="true"></i><b>${PAY_UI[m][1]}</b><small>${PAY_UI[m][2]}</small></span></label>`;
+    const online = ['mp_pix', 'mp_card'].filter(m => S.apiOk && p.online[m === 'mp_pix' ? 'pix' : 'card']);
+    const delivery = ['cash', 'card', 'pix'].filter(m => p.delivery[m]);
+    $('#payOnline').classList.toggle('hidden', !online.length);
+    $('#payOnlineOpts').innerHTML = online.map(opt).join('');
+    $('#payDeliveryOpts').innerHTML = delivery.map(opt).join('');
+    const all = [...online, ...delivery];
+    const pick = all.includes(prev) ? prev : all[0];
+    const el = document.querySelector(`[name=payment_method][value="${pick}"]`); if (el) el.checked = true;
+    payMethodChanged();
+  }
+  function payMethodChanged() {
+    const m = (document.querySelector('[name=payment_method]:checked') || {}).value || '';
+    $('#changeBox').classList.toggle('hidden', m !== 'cash');
+    $('#emailBox').classList.toggle('hidden', !m.startsWith('mp_'));
+    $('#sendBtn').textContent = !flag('store_open') ? 'Loja fechada no momento' : m === 'mp_pix' ? 'Fazer pedido e gerar Pix' : m === 'mp_card' ? 'Fazer pedido e pagar com cartão' : 'Fazer pedido';
+  }
+
+  /* ---------- Pagamento depois do pedido ---------- */
+  function payStatusBox(st, label) {
+    if (st === 'paid') return `<p class="pay-status ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Pagamento aprovado! Obrigado.</p>`;
+    if (st === 'on_delivery') return `<p class="pay-status info"><i class="fa-solid fa-motorcycle" aria-hidden="true"></i> Pagamento na entrega: <b>${esc(label || '')}</b></p>`;
+    if (st === 'refunded') return `<p class="pay-status warn">Pagamento estornado.</p>`;
+    return '';
+  }
+  function renderPayment(code, pv, total, email) {
+    const area = $('#payArea'); if (!area) return;
+    clearInterval(S.payPoll);
+    if (S.brick) { try { S.brick.unmount(); } catch (e) { /* ok */ } S.brick = null; }
+    const st = pv.payment_status; const m = pv.payment_method;
+    const alt = (exclude) => { const d = S.payments.delivery; const opts = ['cash', 'card', 'pix'].filter(x => d[x]);
+      return `<div class="alt-pay">${exclude !== 'mp_pix' && S.payments.online.pix ? '<button type="button" class="ghost-btn sm" data-alt="mp_pix"><i class="fa-brands fa-pix"></i> Pagar com Pix</button>' : ''}${exclude !== 'mp_card' && S.payments.online.card ? '<button type="button" class="ghost-btn sm" data-alt="mp_card"><i class="fa-regular fa-credit-card"></i> Pagar com cartão</button>' : ''}${opts.length ? `<details><summary>Prefiro pagar na entrega</summary><div class="alt-row">${opts.map(x => `<button type="button" class="ghost-btn sm" data-alt="${x}">${esc(PAY[x])}</button>`).join('')}</div></details>` : ''}</div>`; };
+    if (st === 'paid' || st === 'on_delivery' || st === 'refunded') { area.innerHTML = payStatusBox(st, pv.payment_label || PAY[m]); return; }
+    if (pv.error) { area.innerHTML = `<div class="pay-card"><p class="err">${esc(pv.error)}</p>${alt('')}</div>`; bindAlt(code, total, email); return; }
+    if (m === 'mp_pix' && pv.pix && pv.pix.qr_code) {
+      area.innerHTML = `<div class="pay-card pix"><h4><i class="fa-brands fa-pix" aria-hidden="true"></i> Pague com Pix</h4><p class="pay-amount">${brl(total)}</p>
+        ${pv.pix.qr_code_base64 ? `<img class="qr" alt="QR Code do Pix" src="data:image/png;base64,${pv.pix.qr_code_base64}">` : ''}
+        <label class="f">Pix copia e cola<textarea id="pixCode" readonly rows="3">${esc(pv.pix.qr_code)}</textarea></label>
+        <button type="button" class="send" id="copyPix"><i class="fa-regular fa-copy"></i> Copiar código Pix</button>
+        <p class="muted-s">No app do banco: Pix → <b>Pix copia e cola</b> (ou leia o QR Code). ${pv.expires_at ? 'Expira em <b id="pixTimer">--:--</b>.' : ''}</p>
+        <p class="pay-status wait" id="payWait"><span class="spin"></span> Aguardando o pagamento…</p>${alt('mp_pix')}</div>`;
+      $('#copyPix').onclick = async () => { try { await navigator.clipboard.writeText(pv.pix.qr_code); } catch (e) { $('#pixCode').select(); document.execCommand('copy'); } toast('Código Pix copiado!'); };
+      if (pv.expires_at) { const end = new Date(pv.expires_at).getTime(); const tick = () => { const left = Math.max(0, end - Date.now()); const el = $('#pixTimer'); if (el) el.textContent = `${String(Math.floor(left / 60000)).padStart(2, '0')}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`; }; tick(); S.pixTimer && clearInterval(S.pixTimer); S.pixTimer = setInterval(tick, 1000); }
+      bindAlt(code, total, email); watchPayment(code, total, email); return;
+    }
+    if (m === 'mp_card' || pv.need_card) {
+      area.innerHTML = `<div class="pay-card"><h4><i class="fa-regular fa-credit-card" aria-hidden="true"></i> Pagamento com cartão</h4><p class="pay-amount">${brl(total)}</p>
+        ${st === 'failed' && pv.message ? `<p class="err">${esc(pv.message)}</p>` : ''}<div id="cardBrick"><p class="loading">Carregando pagamento seguro do Mercado Pago…</p></div><p class="err hidden" id="cardErr"></p>${alt('mp_card')}</div>`;
+      bindAlt(code, total, email); mountCardBrick(code, total, email, pv.public_key || S.payments.online.public_key, pv.max_installments || S.payments.online.max_installments); return;
+    }
+    area.innerHTML = '';
+  }
+  function bindAlt(code, total, email) {
+    $$('#payArea [data-alt]').forEach(b => b.onclick = async () => {
+      const method = b.dataset.alt; let mail = email || $('#checkout').email.value.trim();
+      if (method === 'mp_pix' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { mail = (prompt('Seu e-mail para receber o Pix:') || '').trim(); if (!mail) return; }
+      b.disabled = true;
+      try {
+        if (method === 'mp_card') { renderPayment(code, { payment_method: 'mp_card', need_card: true, payment_status: 'pending' }, total, mail); return; }
+        const r = await api('store/payment/' + code, { method: 'POST', body: JSON.stringify({ method, email: mail }) });
+        renderPayment(code, r, total, mail);
+      } catch (e) { toast(e.message); b.disabled = false; }
+    });
+  }
+  function watchPayment(code, total, email) {
+    clearInterval(S.payPoll); const started = Date.now();
+    S.payPoll = setInterval(async () => {
+      if (Date.now() - started > 40 * 60000) { clearInterval(S.payPoll); return; }
+      try { const pv = await api('store/payment/' + code); if (pv.payment_status !== 'pending') { renderPayment(code, pv, total, email); if (pv.payment_status === 'paid') { toast('Pagamento aprovado! 🎉'); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } } } catch (e) { /* tenta de novo */ }
+    }, 4000);
+  }
+  function loadMpSdk() {
+    if (window.MercadoPago) return Promise.resolve();
+    return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://sdk.mercadopago.com/js/v2'; sc.onload = res; sc.onerror = () => rej(new Error('Não foi possível carregar o Mercado Pago.')); document.head.appendChild(sc); });
+  }
+  async function mountCardBrick(code, total, email, publicKey, maxInst) {
+    try {
+      if (!publicKey) throw new Error('Pagamento com cartão indisponível.');
+      await loadMpSdk();
+      const mp = new window.MercadoPago(publicKey, { locale: 'pt-BR' });
+      $('#cardBrick').innerHTML = '';
+      S.brick = await mp.bricks().create('cardPayment', 'cardBrick', {
+        initialization: { amount: Number(total), payer: email ? { email } : undefined },
+        customization: { paymentMethods: { maxInstallments: Number(maxInst) || 1, types: { included: ['credit_card', 'debit_card'] } }, visual: { style: { theme: 'default', customVariables: { baseColor: '#8e1414' } } } },
+        callbacks: {
+          onReady: () => {},
+          onError: e => { console.warn('[mp]', e); },
+          onSubmit: formData => new Promise(async (resolve, reject) => {
+            $('#cardErr').classList.add('hidden');
+            try {
+              const r = await api('store/payment/' + code, { method: 'POST', body: JSON.stringify({ method: 'mp_card', card: formData }) });
+              if (r.payment_status === 'paid') { resolve(); renderPayment(code, r, total, email); toast('Pagamento aprovado! 🎉'); }
+              else if (r.payment_status === 'pending') { resolve(); $('#payArea').insertAdjacentHTML('afterbegin', '<p class="pay-status wait"><span class="spin"></span> Pagamento em análise pelo Mercado Pago…</p>'); watchPayment(code, total, email); }
+              else { $('#cardErr').textContent = r.message || 'Pagamento recusado.'; $('#cardErr').classList.remove('hidden'); reject(); }
+            } catch (e) { $('#cardErr').textContent = e.message; $('#cardErr').classList.remove('hidden'); reject(); }
+          })
+        }
+      });
+    } catch (e) { $('#cardBrick').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   }
 
   /* ---------- Eventos ---------- */
@@ -459,7 +577,7 @@
   $('#cepBtn').addEventListener('click', () => lookupCep(true));
   $('#checkout').addEventListener('change', e => {
     if (e.target.name === 'fulfillment') { $('#addrBox').classList.toggle('hidden', e.target.value === 'pickup'); renderSummary(); if (e.target.value !== 'pickup') { S.quoteKey = ''; scheduleQuote(0); } }
-    if (e.target.name === 'payment_method') $('#changeBox').classList.toggle('hidden', e.target.value !== 'cash');
+    if (e.target.name === 'payment_method') payMethodChanged();
   });
   $('#year').textContent = new Date().getFullYear();
   restoreForm();

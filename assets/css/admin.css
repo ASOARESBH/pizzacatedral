@@ -53,3 +53,23 @@ ul.plain a{color:var(--navy);font-weight:700}
 .secret-box code{display:block;margin-top:4px;word-break:break-all;user-select:all}
 .switch-none{grid-column:1/-1}
 .cr-main small.slug{color:#a0a7b8;font-size:10px;margin-top:-4px}
+/* Taxa de entrega */
+.mode-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mode-card{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer}
+.mode-card:has(input:checked){border-color:var(--primary);background:#fff5f4}
+.mode-card b{display:block}.mode-card small{color:var(--muted)}
+.locate-row{display:grid;grid-template-columns:1fr auto;gap:10px;margin-bottom:12px}
+.locate-row input,.two-cols input,.lvl-row input,.inline-label select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe}
+.two-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two-cols label,.inline-label{display:grid;gap:6px;font-size:12px;font-weight:700;color:var(--navy)}
+.inline-label{margin-bottom:14px;max-width:520px}
+.map-box{margin-top:12px}.map-box iframe{width:100%;height:240px;border:1px solid var(--line);border-radius:12px}
+.lvl-head,.lvl-row{display:grid;grid-template-columns:1.2fr .8fr .9fr .8fr 34px;gap:8px;align-items:center}
+.lvl-head{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+.lvl-row{margin-bottom:8px}
+.fallback ol{margin:0;padding-left:20px;line-height:1.7;font-size:13px}
+.sim-card{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:14px;background:#fbfcfe}
+.sim-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
+.sim-grid div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px}
+.sim-grid small{display:block;color:var(--muted);font-size:11px}.sim-grid b{font-size:15px}.sim-grid b.big{font-size:20px;color:var(--primary)}
+@media(max-width:760px){.mode-cards,.two-cols,.sim-grid{grid-template-columns:1fr}.lvl-head{display:none}.lvl-row{grid-template-columns:1fr 1fr}}

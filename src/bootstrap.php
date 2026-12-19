@@ -162,3 +162,4 @@ function table_exists(string $table): bool { return (bool)db()->query("SELECT 1 
 
 require_once __DIR__ . '/tenant.php';
 require_once __DIR__ . '/store.php';
+require_once __DIR__ . '/delivery.php';

@@ -13,3 +13,4 @@ storage/backups/*
 .vscode/
 assets/uploads/*
 !assets/uploads/.htaccess
+storage/cache/

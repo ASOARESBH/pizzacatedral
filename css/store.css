@@ -239,3 +239,17 @@ legend small,.f small{font-weight:400;color:#8a6d6d}
 .stars{color:#fbbc04;font-size:.7rem;letter-spacing:1px;margin-right:4px}
 .wa-btn i{font-size:1.3rem}
 a.line:hover .ic{transform:scale(1.06);transition:.15s}
+
+/* ===== CEP e taxa de entrega ===== */
+.grid-cep{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.cep-btn{height:46px;padding:0 16px;border-radius:10px;background:var(--wine);color:#fff;font-weight:600;font-size:.9rem;white-space:nowrap}
+.cep-btn i{margin-right:4px}
+.cep-msg{font-size:.78rem;color:#6d5050;margin-top:6px;min-height:1em}
+.cep-msg a{color:var(--wine);font-weight:600}
+.cep-msg.ok{color:#1f7a3f;font-weight:500}
+.cep-msg.warn{color:#9a5b00}
+.fee-msg{border-radius:10px;padding:0;transition:.15s}
+.fee-msg.ok,.fee-msg.warn,.fee-msg.bad{padding:9px 11px;margin-top:10px;font-size:.8rem;line-height:1.4}
+.fee-msg.ok{background:#eaf7ef;color:#155c31}
+.fee-msg.warn{background:#fff6e0;color:#7a4a00}
+.fee-msg.bad{background:#fdeaea;color:#a61b1b;font-weight:600}

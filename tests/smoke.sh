@@ -11,7 +11,7 @@ curl -fsS "${BASE}health" > "$TMP/health.json"
 assert_success "$TMP/health.json"
 curl -fsS "${BASE}menu" > "$TMP/menu.json"
 assert_success "$TMP/menu.json"
-grep -q 'Calabresa Especial' "$TMP/menu.json"
+grep -q 'Calabresa' "$TMP/menu.json"
 
 curl -fsS -c "$TMP/cookies" -H 'Content-Type: application/json' -d '{"email":"admin@pizzacatedral.com.br","password":"admin123"}' "${BASE}auth/login" > "$TMP/login.json"
 assert_success "$TMP/login.json"
@@ -19,6 +19,9 @@ CSRF="$(grep -o '"csrf_token":"[^"]*"' "$TMP/login.json" | head -1 | cut -d'"' -
 test -n "$CSRF"
 
 curl -fsS -b "$TMP/cookies" "${BASE}dashboard" > "$TMP/dashboard.json"
+# Dados de teste criados pelo painel (o seed não traz cupom nem área com taxa fictícia)
+curl -sS -b "$TMP/cookies" -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"code":"BEMVINDO","type":"percent","value":"10","minimum_order":"40"}' "${BASE}admin/coupons" > /dev/null
+curl -sS -b "$TMP/cookies" -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"name":"Centro","cep":"30100","neighborhood":"Centro","delivery_fee":"5","minimum_order":"30"}' "${BASE}admin/delivery-areas" > /dev/null
 assert_success "$TMP/dashboard.json"
 
 PAYLOAD='{"external_order_id":"smoke-order-001","idempotency_key":"smoke-key-001","customer":{"name":"Cliente Smoke","phone":"31999990000"},"items":[{"product_id":1,"size_id":3,"quantity":1}],"payment_method":"pix","delivery_fee":5,"delivery_address":{"street":"Rua Smoke, 10","neighborhood":"Centro"},"source":"smoke-test","utm":{"source":"test"}}'

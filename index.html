@@ -1,30 +1,157 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Pizza Catedral Delivery — pizzas, bebidas e sobremesas em Belo Horizonte.">
-  <title>Pizza Catedral — Sabor Divino</title>
-  <link rel="icon" href="assets/images/logo.jpg">
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7a0d0d">
+<title>Pizza Catedral · Sabor Divino! | Peça online</title>
+<meta name="description" content="Peça pizza online na Pizza Catedral, Jardim Guanabara – BH. Qualquer sabor: Pequena R$ 35,00 · Média R$ 43,00 · Grande R$ 49,99. Delivery e retirada.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pizza Catedral 🍕 Sabor Divino! — Peça online">
+<meta property="og:description" content="Promoção de inauguração – qualquer sabor: P R$ 35,00 · M R$ 43,00 · G R$ 49,99. Delivery no Jardim Guanabara e região.">
+<meta property="og:image" content="https://pizzacatedral.com.br/assets/images/logo.jpg">
+<meta property="og:url" content="https://pizzacatedral.com.br/">
+<link rel="icon" href="assets/images/logo.jpg">
+<link rel="apple-touch-icon" href="assets/images/logo.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/store.css">
 </head>
 <body>
-  <div class="announcement">Entrega em Belo Horizonte · Consulte sua área e receba o prazo em tempo real</div>
-  <header class="site-header">
-    <a class="brand" href="#top" aria-label="Pizza Catedral início"><img src="assets/images/logo.jpg" alt="Pizza Catedral"><span>Pizza Catedral<small>O sabor divino</small></span></a>
-    <nav class="desktop-nav" aria-label="Navegação principal"><a href="#menu">Cardápio</a><a href="#custom">Monte sua pizza</a><a href="#delivery">Delivery</a></nav>
-    <div class="header-actions"><a class="ifood-btn" href="https://www.ifood.com.br" target="_blank" rel="noopener">Pedir pelo iFood</a><button class="cart-trigger" id="cart-trigger" aria-controls="cart-panel" aria-expanded="false"><span class="cart-icon">🛒</span><span class="cart-label">Carrinho</span><b id="cart-count">0</b></button></div>
-  </header>
-  <main id="top">
-    <section class="hero"><div class="hero-content"><p class="eyebrow">PIZZA ARTESANAL EM BH</p><h1>Uma fatia de felicidade<br><em>na sua porta.</em></h1><p>Ingredientes selecionados, massa leve e aquele sabor que reúne todo mundo à mesa.</p><a class="button button-primary" href="#menu">Escolher meu pedido <span>→</span></a><div class="hero-proof"><span>★ 4,9</span><span>•</span><span>Entrega rápida</span><span>•</span><span>Pedido seguro</span></div></div><div class="hero-orbit"><div class="hero-card"><span>MAIS PEDIDA</span><strong>Marguerita<br>Divina</strong><small>Molho artesanal · manjericão fresco</small></div></div></section>
-    <section class="trust-strip"><div><strong>Ingredientes de verdade</strong><span>Selecionados todos os dias</span></div><div><strong>Feita na hora</strong><span>Do forno para sua casa</span></div><div><strong>Pedido acompanhado</strong><span>ERP operacional Pizza Catedral</span></div></section>
-    <section class="section" id="menu"><div class="section-heading"><div><p class="eyebrow">ESCOLHA SEU SABOR</p><h2>As mais pedidas</h2></div><div class="section-controls"><button class="filter active" data-filter="all">Todas</button><button class="filter" data-filter="pizzas">Pizzas</button><button class="filter" data-filter="bebidas">Bebidas</button><button class="filter" data-filter="sobremesas">Sobremesas</button></div></div><div class="product-grid" id="product-grid"><div class="loading-card">Carregando cardápio oficial…</div></div></section>
-    <section class="section custom-section" id="custom"><div class="custom-copy"><p class="eyebrow">DO SEU JEITO</p><h2>Monte sua pizza</h2><p>Escolha até dois sabores para criar uma combinação só sua. O preço é sempre calculado com base no tamanho escolhido.</p><div class="custom-note">Você pode escolher 1 ou 2 sabores · Adicionais no próximo passo</div></div><div class="custom-builder"><div class="builder-head"><span>1</span><div><strong>Selecione os sabores</strong><small>Até 2 opções</small></div><b id="flavor-counter">0/2</b></div><div class="flavor-grid" id="flavor-grid"></div><div class="builder-footer"><label>Tamanho<select id="custom-size"></select></label><button id="custom-add" class="button button-primary">Adicionar à sacola</button></div></div></section>
-    <section class="delivery-section" id="delivery"><div><p class="eyebrow">DELIVERY SEM SURPRESAS</p><h2>Chega aí?</h2><p>Informe seu CEP e descubra a taxa, o pedido mínimo e o prazo estimado antes de finalizar.</p></div><form id="delivery-form" class="delivery-check"><label>CEP<input id="delivery-cep" name="cep" inputmode="numeric" placeholder="30100-000" required></label><label>Bairro<input id="delivery-neighborhood" name="neighborhood" placeholder="Centro" required></label><input type="hidden" name="subtotal" value="0"><button class="button button-dark" type="submit">Verificar área</button><p id="delivery-result" aria-live="polite"></p></form></section>
-  </main>
-  <footer class="site-footer"><div class="footer-brand"><img src="assets/images/logo.jpg" alt=""><div><strong>Pizza Catedral</strong><p>O sabor divino que você merece.</p></div></div><div><strong>Atendimento</strong><p>Belo Horizonte — MG<br><a href="https://wa.me/5531982573496" target="_blank" rel="noopener">Fale conosco no WhatsApp</a></p></div><div><strong>Integração</strong><p>Pedidos processados com segurança pela API oficial do ERP Pizza Catedral.</p></div><small>© 2026 Pizza Catedral. Todos os direitos reservados.</small></footer>
+<a class="skip" href="#cardapio">Pular para o cardápio</a>
 
-  <aside class="cart-panel" id="cart-panel" aria-hidden="true"><div class="cart-header"><div><p class="eyebrow">SEU PEDIDO</p><h2>Sacola</h2></div><button class="close-button" id="cart-close" aria-label="Fechar sacola">×</button></div><div class="cart-items" id="cart-items"></div><div class="cart-summary"><div><span>Subtotal</span><strong id="cart-subtotal">R$ 0,00</strong></div><div><span>Entrega</span><strong id="cart-delivery">A calcular</strong></div><div class="total"><span>Total</span><strong id="cart-total">R$ 0,00</strong></div></div><form id="checkout-form" class="checkout-form"><p class="eyebrow">FINALIZAÇÃO</p><label>Seu nome<input name="name" required placeholder="Como podemos chamar você?"></label><label>Telefone / WhatsApp<input name="phone" required inputmode="tel" placeholder="(31) 99999-9999"></label><label>Endereço de entrega<input name="street" required placeholder="Rua, número e complemento"></label><label>Bairro<input name="checkout_neighborhood" required placeholder="Bairro"></label><div class="form-row"><label>Pagamento<select name="payment_method"><option value="pix">PIX</option><option value="card">Cartão na entrega</option><option value="cash">Dinheiro</option><option value="payment_link">Link de pagamento</option></select></label><label>Cupom<input name="coupon_code" placeholder="Opcional"></label></div><button class="button button-primary full" type="submit">Enviar pedido <span>→</span></button><small class="checkout-help">Se a API estiver configurada, seu pedido será registrado no ERP. Caso contrário, abriremos o WhatsApp da loja.</small></form></aside><div class="overlay" id="overlay"></div>
-  <script src="js/script.js"></script>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="./" aria-label="Pizza Catedral, início">
+      <img src="assets/images/logo.jpg" alt="" width="44" height="44">
+      <span><b data-s="store_name">Pizza Catedral</b><small data-s="tagline">Sabor Divino!</small></span>
+    </a>
+    <button class="track-link hidden" id="trackLink" type="button">Meu pedido</button>
+    <button class="cart-top" id="cartTop" type="button" aria-label="Abrir carrinho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5.2 4H2V2h4.8l.9 2H21l-3.4 8.2a2 2 0 0 1-1.8 1.3H8.1l-1 1.8V16h12v2H6a1.9 1.9 0 0 1-1.7-2.9l1.4-2.5L5.2 4Z"/></svg><span id="cartTopCount">0</span></button>
+  </div>
+</header>
+
+<div class="closed-bar hidden" id="closedBar" role="status"></div>
+
+<section class="hero">
+  <div class="wrap hero-in">
+    <img class="hero-logo" src="assets/images/logo.jpg" alt="Pizza Catedral" width="150" height="150">
+    <div>
+      <h1>Peça sua pizza <span>online</span></h1>
+      <div class="promo"><span data-s="promo_title">Preço promocional de inauguração</span><small data-s="promo_subtitle">Qualquer sabor</small></div>
+      <ul class="perks"><li>🛵 Delivery</li><li>🏠 Retirada</li><li>🍕 Meio a meio</li></ul>
+    </div>
+  </div>
+</section>
+
+<div class="sizes-bar" id="sizesBar">
+  <div class="wrap">
+    <div class="sizes-head">
+      <p class="step">1. Tamanho</p>
+      <div class="mode" role="group" aria-label="Tipo de pizza">
+        <button type="button" data-mode="whole" aria-pressed="true">Inteira</button>
+        <button type="button" data-mode="half" aria-pressed="false">Meio a meio</button>
+      </div>
+    </div>
+    <div class="sizes" id="sizes" role="group" aria-label="Tamanho da pizza"></div>
+  </div>
+</div>
+
+<main class="wrap" id="cardapio">
+  <div class="half-hint hidden" id="halfHint" role="status"></div>
+  <nav class="cats hidden" id="cats" aria-label="Categorias"></nav>
+  <div id="catalog"><p class="loading">Carregando cardápio…</p></div>
+
+  <section class="info" aria-label="Contato e endereço">
+    <a class="line" id="waLink" href="#" target="_blank" rel="noopener"><span class="ic">💬</span><span><b data-s="phone_display">(31) 98257-3496</b><small>WhatsApp</small></span></a>
+    <a class="line" id="mapLink" href="#" target="_blank" rel="noopener"><span class="ic">📍</span><span><b data-s="address">Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH</b><small>Abrir no mapa</small></span></a>
+    <a class="line" id="igLink" href="#" target="_blank" rel="noopener"><span class="ic">📷</span><span><b id="igText">@pizzacatedralbh</b><small>Instagram</small></span></a>
+    <div class="line hidden" id="hoursLine"><span class="ic">🕒</span><span><b data-s="opening_hours"></b><small>Horário de funcionamento</small></span></div>
+  </section>
+  <p class="note" data-s="promo_note">Preços promocionais por tempo limitado.</p>
+</main>
+
+<footer class="foot"><div class="wrap">© <span id="year"></span> Pizza Catedral · Belo Horizonte – MG</div></footer>
+
+<div class="cartbar" id="cartbar">
+  <button class="btn" id="cartBtn" type="button" aria-haspopup="dialog">
+    <span><span class="count" id="cartCount">0</span>&nbsp; Ver carrinho</span>
+    <span class="tot" id="cartTot">R$ 0,00</span>
+  </button>
+</div>
+
+<!-- Carrinho e finalização -->
+<div class="panel" id="panel" aria-hidden="true">
+  <div class="backdrop" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-in">
+      <div class="grab"></div>
+      <div class="sheet-head"><h2 id="sheetTitle">Seu pedido</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></div>
+
+      <div id="cartView">
+        <div id="cartItems"></div>
+        <div id="checkoutBox">
+          <form id="checkout" novalidate>
+            <fieldset>
+              <legend>Como quer receber?</legend>
+              <div class="seg" id="fulfillSeg">
+                <label><input type="radio" name="fulfillment" value="delivery" checked><span>🛵 Entrega</span></label>
+                <label id="pickupOpt"><input type="radio" name="fulfillment" value="pickup"><span>🏠 Retirar no local</span></label>
+              </div>
+            </fieldset>
+
+            <div class="grid2">
+              <label class="f">Seu nome<input name="name" autocomplete="name" required placeholder="Como podemos te chamar?"></label>
+              <label class="f">WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="(31) 9 9999-9999"></label>
+            </div>
+
+            <div id="addrBox">
+              <div class="grid2">
+                <label class="f">Bairro<input name="neighborhood" list="areasList" autocomplete="address-level3" required placeholder="Ex.: Jardim Guanabara"></label>
+                <label class="f">CEP <small>(opcional)</small><input name="cep" inputmode="numeric" autocomplete="postal-code" placeholder="31742-330"></label>
+              </div>
+              <datalist id="areasList"></datalist>
+              <div class="grid-addr">
+                <label class="f">Rua<input name="street" autocomplete="address-line1" required></label>
+                <label class="f">Número<input name="number" inputmode="numeric" required></label>
+              </div>
+              <div class="grid2">
+                <label class="f">Complemento<input name="complement" placeholder="Apto, bloco…"></label>
+                <label class="f">Referência<input name="reference" placeholder="Perto de…"></label>
+              </div>
+              <p class="fee-msg" id="feeMsg"></p>
+            </div>
+
+            <fieldset>
+              <legend>Pagamento <small>(na entrega ou retirada)</small></legend>
+              <div class="seg">
+                <label><input type="radio" name="payment_method" value="pix" checked><span>Pix</span></label>
+                <label><input type="radio" name="payment_method" value="card"><span>Cartão</span></label>
+                <label><input type="radio" name="payment_method" value="cash"><span>Dinheiro</span></label>
+              </div>
+            </fieldset>
+            <label class="f hidden" id="changeBox">Troco para quanto?<input name="change_for" inputmode="decimal" placeholder="Ex.: 100"></label>
+
+            <div class="coupon">
+              <label class="f">Cupom<input name="coupon_code" autocapitalize="characters" placeholder="Opcional"></label>
+            </div>
+            <label class="f">Observações<textarea name="notes" placeholder="Ex.: sem cebola, bem assada…"></textarea></label>
+
+            <div class="sum" id="sum"></div>
+            <button class="send" id="sendBtn" type="submit">Fazer pedido</button>
+            <p class="err hidden" id="err" role="alert"></p>
+            <p class="help">Você recebe o número do pedido e acompanha o status por aqui.</p>
+          </form>
+        </div>
+      </div>
+
+      <div id="doneView" class="hidden"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/store.js"></script>
 </body>
 </html>

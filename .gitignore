@@ -11,3 +11,5 @@ storage/backups/*
 .DS_Store
 .idea/
 .vscode/
+assets/uploads/*
+!assets/uploads/.htaccess

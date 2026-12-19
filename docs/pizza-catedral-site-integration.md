@@ -4,6 +4,10 @@
 
 O site `pizzacatedral.com.br` é a interface comercial. O ERP é a fonte oficial para produtos, tamanhos, preços, disponibilidade, combos, adicionais, áreas, taxas e status de pedidos. O site não acessa o banco do ERP e não deve duplicar regras de cálculo.
 
+## Loja própria (página inicial)
+
+A página inicial deste repositório já é a loja virtual e conversa com o ERP pelas rotas públicas `store/bootstrap`, `store/checkout` e `store/track/{codigo}`, no mesmo domínio, sem token no navegador. As seções abaixo valem para canais externos (outro site, app, marketplace) que precisem criar pedidos via API.
+
 ## Configuração
 
 No ambiente do ERP, defina `ERP_API_KEY`, `ERP_API_TOKEN`, `ERP_WEBHOOK_SECRET`, `SITE_PUBLIC_TOKEN`, `SITE_ORIGIN` e `SITE_WEBHOOK_URL` em `.env`. O token público do site deve ser restrito a chamadas do frontend e nunca deve ser confundido com o segredo HMAC ou com a chave administrativa. Em produção, use HTTPS e valores diferentes dos ambientes de desenvolvimento e staging.

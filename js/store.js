@@ -1,0 +1,341 @@
+/* Pizza Catedral — loja virtual (página inicial).
+ * Os dados vêm do ERP em /api/v1/store/*. Se a API estiver fora do ar, a loja usa o
+ * cardápio de contingência abaixo e envia o pedido pelo WhatsApp. */
+(() => {
+  'use strict';
+  const API = window.PIZZA_API_BASE_URL || 'api/v1/index.php?route=';
+  const FALLBACK = {
+    settings: { store_name: 'Pizza Catedral', tagline: 'Sabor Divino!', whatsapp: '5531982573496', phone_display: '(31) 98257-3496',
+      address: 'Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH', instagram: 'pizzacatedralbh', promo_title: 'Preço promocional de inauguração',
+      promo_subtitle: 'Qualquer sabor', promo_note: 'Preços promocionais por tempo limitado.', store_open: '1', pickup_enabled: '1', delivery_unlisted: 'accept' },
+    categories: [{ id: 1, name: 'Pizzas', slug: 'pizzas' }],
+    delivery_areas: [],
+    products: [
+      ['À Moda da Casa', 'Molho, muçarela, presunto, calabresa, bacon, tomate, cebola, pimentão e orégano.', 'moda-da-casa', 1],
+      ['Calabresa', 'Molho, muçarela, calabresa, cebola e orégano.', 'calabresa', 1],
+      ['Napolitana', 'Molho, muçarela, presunto e orégano.', 'napolitana', 0],
+      ['3 Queijos', 'Molho, muçarela, requeijão cremoso, queijo minas e orégano.', '3-queijos', 0],
+      ['Portuguesa', 'Molho, muçarela, presunto, tomate, azeitona, ovo e orégano.', 'portuguesa', 0],
+      ['Caipira', 'Molho, muçarela, milho, bacon, azeitona e orégano.', 'caipira', 0],
+      ['Muçarela', 'Molho, muçarela, tomate e orégano.', 'mucarela', 0],
+      ['Lombinho', 'Molho, muçarela, lombinho, cheddar e orégano.', 'lombinho', 0],
+      ['Frango com Requeijão', 'Molho, muçarela, frango desfiado, requeijão cremoso e orégano.', 'frango-requeijao', 0],
+    ].map(([name, description, img, featured], i) => ({ id: i + 1, category_id: 1, category_slug: 'pizzas', name, description, featured, image_url: `assets/images/cardapio/${img}.jpg`,
+      sizes: [['Pequena 25 cm', 'p', 35], ['Média 30 cm', 'm', 43], ['Grande 35 cm', 'g', 49.99]].map(([n, s, price], k) => ({ id: (i + 1) * 10 + k, name: n, slug: s, price })) }))
+  };
+  const STATUS = [['received', 'Pedido recebido'], ['confirmed', 'Confirmado pela loja'], ['preparing', 'No forno'], ['ready', 'Pronto'], ['out_for_delivery', 'Saiu para entrega'], ['delivered', 'Entregue']];
+
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
+  const brl = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('pc_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('pc_' + k, JSON.stringify(v)); } catch (e) { /* modo privado */ } }
+  };
+
+  const S = { settings: {}, categories: [], products: [], areas: [], apiOk: false, size: store.get('size', 'g'), mode: 'whole', halfFirst: null, cart: store.get('cart', []), pollTimer: null };
+
+  async function api(route, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    if (opts.body) headers['Content-Type'] = 'application/json';
+    const res = await fetch(API + route, { ...opts, headers });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) { const e = new Error(body.error?.message || `Falha de comunicação (${res.status})`); e.status = res.status; e.details = body.error?.details; throw e; }
+    return body.data;
+  }
+  const flag = (k, d = true) => { const v = S.settings[k]; return v === undefined || v === '' ? d : ['1', 'true', 'sim', 'on', 'yes'].includes(String(v).toLowerCase()); };
+  const product = id => S.products.find(p => Number(p.id) === Number(id));
+  const sizeOf = (p, slug) => (p?.sizes || []).find(s => s.slug === slug);
+  const isPizza = p => p && (p.category_slug === 'pizzas' || (!p.category_slug && p.sizes.length > 1));
+  const splitSize = name => { const m = String(name).match(/^(.*?)\s*[·(-]?\s*(\d+\s*cm)\)?$/i); return m ? [m[1], m[2]] : [name, '']; };
+
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2000); }
+
+  /* ---------- Dados ---------- */
+  async function load() {
+    let data;
+    try { data = await api('store/bootstrap'); S.apiOk = true; }
+    catch (e) { data = FALLBACK; S.apiOk = false; console.warn('[loja] usando cardápio de contingência:', e.message); }
+    S.settings = data.settings || {}; S.categories = data.categories || []; S.products = data.products || []; S.areas = data.delivery_areas || [];
+    S.cart = S.cart.filter(l => l.flavors.every(id => sizeOf(product(id), l.size)));
+    const pizzaSizes = sizeSlugs();
+    if (pizzaSizes.length && !pizzaSizes.includes(S.size)) S.size = pizzaSizes[pizzaSizes.length - 1];
+    applySettings(); renderSizes(); renderCatalog(); renderCart(); fillAreas();
+    const params = new URLSearchParams(location.search);
+    if (params.get('pedido')) openTrack(params.get('pedido'));
+  }
+
+  function applySettings() {
+    const st = S.settings;
+    $$('[data-s]').forEach(el => { const v = st[el.dataset.s]; if (v !== undefined && v !== '') el.textContent = v; });
+    const wa = (st.whatsapp || '').replace(/\D/g, '');
+    $('#waLink').href = wa ? `https://wa.me/${wa}` : '#';
+    $('#mapLink').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((st.address || '') + ' Belo Horizonte MG');
+    const ig = (st.instagram || '').replace(/^@/, '');
+    $('#igLink').classList.toggle('hidden', !ig); $('#igLink').href = `https://instagram.com/${ig}`; $('#igText').textContent = '@' + ig;
+    $('#hoursLine').classList.toggle('hidden', !st.opening_hours);
+    $('#pickupOpt').classList.toggle('hidden', !flag('pickup_enabled'));
+    const open = flag('store_open');
+    $('#closedBar').classList.toggle('hidden', open); $('#closedBar').textContent = st.closed_message || 'Estamos fechados no momento.';
+    $('#sendBtn').disabled = !open; if (!open) $('#sendBtn').textContent = 'Loja fechada no momento';
+    if (st.store_name) document.title = `${st.store_name} · ${st.tagline || ''} | Peça online`;
+    if (store.get('last_order', null)) $('#trackLink').classList.remove('hidden');
+  }
+
+  /* ---------- Tamanho e modo ---------- */
+  function sizeSlugs() {
+    const map = new Map();
+    S.products.filter(isPizza).forEach(p => p.sizes.forEach(s => { if (!map.has(s.slug)) map.set(s.slug, s); }));
+    return [...map.values()].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0) || a.price - b.price).map(s => s.slug);
+  }
+  function renderSizes() {
+    const slugs = sizeSlugs();
+    $('#sizesBar').classList.toggle('hidden', !slugs.length);
+    const pizzas = S.products.filter(isPizza);
+    $('#sizes').style.setProperty('--n', Math.max(1, slugs.length));
+    $('#sizes').innerHTML = slugs.map((slug, i) => {
+      const prices = pizzas.map(p => sizeOf(p, slug)?.price).filter(Boolean).map(Number);
+      const min = Math.min(...prices), same = prices.every(p => p === min);
+      const [n, cm] = splitSize(pizzas.map(p => sizeOf(p, slug)).find(Boolean).name);
+      return `<button type="button" class="size" data-size="${esc(slug)}" aria-pressed="${slug === S.size}">${i === slugs.length - 1 && slugs.length > 2 ? '<span class="best">MELHOR CUSTO-BENEFÍCIO</span>' : ''}<span class="n">${esc(n)}</span><span class="cm">${esc(cm)}</span><span class="p">${same ? '' : 'a partir de '}${brl(min)}</span></button>`;
+    }).join('');
+  }
+  function setMode(mode) {
+    S.mode = mode; S.halfFirst = null;
+    $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    renderCatalog(); renderHalfHint();
+    if (mode === 'half') toast('Escolha o 1º sabor da sua pizza meio a meio');
+  }
+  function renderHalfHint() {
+    const h = $('#halfHint');
+    if (S.mode !== 'half') { h.classList.add('hidden'); return; }
+    const first = product(S.halfFirst);
+    h.innerHTML = first ? `<span>½ ${esc(first.name)} + … escolha o 2º sabor</span><button type="button" id="halfCancel">Trocar</button>` : '<span>Meio a meio: escolha o 1º sabor</span><button type="button" id="halfCancel">Voltar p/ inteira</button>';
+    h.classList.remove('hidden');
+    $('#halfCancel').onclick = () => first ? (S.halfFirst = null, renderCatalog(), renderHalfHint()) : setMode('whole');
+  }
+
+  /* ---------- Catálogo ---------- */
+  function renderCatalog() {
+    const groups = S.categories.map(c => ({ ...c, items: S.products.filter(p => Number(p.category_id) === Number(c.id)) })).filter(g => g.items.length);
+    const orphans = S.products.filter(p => !groups.some(g => g.items.includes(p)));
+    if (orphans.length) groups.push({ id: 0, name: 'Outros', slug: 'outros', items: orphans });
+    if (!groups.length) { $('#catalog').innerHTML = '<p class="empty">Cardápio em atualização. Chame no WhatsApp!</p>'; return; }
+    $('#cats').classList.toggle('hidden', groups.length < 2);
+    $('#cats').innerHTML = groups.map(g => `<a href="#cat-${esc(g.slug)}">${esc(g.name)}</a>`).join('');
+    const halfOn = S.mode === 'half';
+    $('#catalog').innerHTML = groups.map(g => `<h2 class="sec-title" id="cat-${esc(g.slug)}">${g.slug === 'pizzas' ? '2. Sabor' : esc(g.name)}</h2><div class="list">${g.items.map(p => card(p, halfOn)).join('')}</div>`).join('');
+  }
+  function card(p, halfOn) {
+    const img = p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" width="120" height="100">` : '<div class="ph" aria-hidden="true">🍕</div>';
+    const inCart = S.cart.filter(l => l.flavors.includes(Number(p.id))).reduce((a, l) => a + l.qty, 0);
+    let buy;
+    if (isPizza(p)) {
+      const s = sizeOf(p, S.size);
+      const halfable = halfOn;
+      const label = !s ? 'Indisponível' : halfable ? (Number(S.halfFirst) === Number(p.id) ? '✓ 1º sabor' : S.halfFirst ? '+ 2º sabor' : 'Escolher ½') : '+ Adicionar';
+      buy = `<div class="row"><span class="price">${s ? brl(s.price) : '—'}<small>${s ? esc(splitSize(s.name)[0]) : 'neste tamanho'}</small></span><button type="button" class="add" data-add="${p.id}" ${s ? '' : 'disabled'} aria-label="${esc(label + ' ' + p.name)}">${label}${inCart ? ` · ${inCart}` : ''}</button></div>`;
+    } else {
+      buy = `<div class="chips">${p.sizes.map(s => `<button type="button" class="chip" data-add="${p.id}" data-size="${esc(s.slug)}">${p.sizes.length > 1 ? esc(s.name) + ' · ' : '+ '}${brl(s.price)}</button>`).join('')}</div>`;
+    }
+    return `<article class="item${Number(S.halfFirst) === Number(p.id) ? ' picked' : ''}">${img}<div><h3>${esc(p.name)}${Number(p.featured) ? '<span class="tag">TOP</span>' : ''}</h3><p>${esc(p.description || '')}</p>${buy}</div></article>`;
+  }
+
+  /* ---------- Carrinho ---------- */
+  function linePrice(l) { return Math.max(...l.flavors.map(id => Number(sizeOf(product(id), l.size)?.price || 0))); }
+  function lineName(l) {
+    const names = l.flavors.map(id => product(id)?.name || '?');
+    const p = product(l.flavors[0]); const s = sizeOf(p, l.size);
+    const nm = names.length === 2 ? `½ ${names[0]} + ½ ${names[1]}` : names[0];
+    return [nm, isPizza(p) || (p?.sizes.length > 1) ? s?.name || '' : ''];
+  }
+  function addLine(flavors, size) {
+    const key = flavors.slice().sort().join('+') + '@' + size;
+    const l = S.cart.find(x => x.key === key);
+    if (l) l.qty++; else S.cart.push({ key, flavors, size, qty: 1 });
+    saveCart(); renderCart(); renderCatalog();
+    const [nm, sz] = lineName({ flavors, size });
+    toast(`${nm}${sz ? ' (' + splitSize(sz)[0] + ')' : ''} no carrinho`);
+    const b = $('#cartBtn'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
+    if (navigator.vibrate) navigator.vibrate(25);
+  }
+  function onAdd(btn) {
+    const p = product(btn.dataset.add); if (!p) return;
+    if (!isPizza(p)) { addLine([Number(p.id)], btn.dataset.size); return; }
+    if (S.mode !== 'half') { addLine([Number(p.id)], S.size); return; }
+    if (!S.halfFirst) { S.halfFirst = Number(p.id); renderCatalog(); renderHalfHint(); return; }
+    if (Number(S.halfFirst) === Number(p.id)) { S.halfFirst = null; renderCatalog(); renderHalfHint(); return; }
+    addLine([Number(S.halfFirst), Number(p.id)], S.size); S.halfFirst = null; renderCatalog(); renderHalfHint();
+  }
+  const saveCart = () => store.set('cart', S.cart);
+  const subtotal = () => S.cart.reduce((a, l) => a + linePrice(l) * l.qty, 0);
+
+  function renderCart() {
+    const n = S.cart.reduce((a, l) => a + l.qty, 0);
+    $('#cartCount').textContent = n; $('#cartTopCount').textContent = n; $('#cartTot').textContent = brl(subtotal());
+    $('#cartbar').classList.toggle('off', !n);
+    $('#cartItems').innerHTML = n ? S.cart.map((l, i) => {
+      const [nm, sz] = lineName(l); const p = product(l.flavors[0]);
+      return `<div class="ci">${p?.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<div class="ph">🍕</div>'}<div class="t"><b>${esc(nm)}</b><small>${esc(sz)}${sz ? ' · ' : ''}${brl(linePrice(l))}</small></div><div class="stepper"><button type="button" data-d="-1" data-i="${i}" aria-label="Diminuir">−</button><span>${l.qty}</span><button type="button" data-d="1" data-i="${i}" aria-label="Aumentar">+</button></div></div>`;
+    }).join('') : '<p class="empty-cart">Seu carrinho está vazio.<br>Escolha o tamanho e o sabor 🍕</p>';
+    $('#checkoutBox').classList.toggle('hidden', !n);
+    renderSummary();
+  }
+
+  /* ---------- Entrega ---------- */
+  function fillAreas() { $('#areasList').innerHTML = S.areas.map(a => `<option value="${esc(a.neighborhood || a.name)}">`).join(''); }
+  function currentArea() {
+    const f = $('#checkout'); const n = norm(f.neighborhood.value); const cep = f.cep.value.replace(/\D/g, '');
+    return S.areas.find(a => n && (norm(a.neighborhood) === n || norm(a.name) === n)) || S.areas.find(a => { const pre = String(a.cep || '').replace(/\D/g, ''); return pre && cep && cep.startsWith(pre); }) || null;
+  }
+  const delivering = () => $('#checkout').fulfillment.value !== 'pickup';
+  function renderSummary() {
+    if (!$('#checkout')) return;
+    const sub = subtotal(); let fee = 0, feeTxt = '—';
+    if (delivering()) {
+      const area = currentArea(); const typed = $('#checkout').neighborhood.value.trim();
+      if (area) { fee = Number(area.delivery_fee); feeTxt = fee ? brl(fee) : 'Grátis'; $('#feeMsg').textContent = `Entrega em ${area.name}: ${feeTxt} · ${area.estimated_min}–${area.estimated_max} min${Number(area.minimum_order) ? ' · mínimo ' + brl(area.minimum_order) : ''}`; }
+      else if (typed) { feeTxt = 'a confirmar'; $('#feeMsg').textContent = S.settings.delivery_unlisted === 'reject' ? 'Ainda não entregamos nesse bairro. Você pode retirar no local.' : 'A taxa de entrega do seu bairro será confirmada pela loja no WhatsApp.'; }
+      else { feeTxt = 'informe o bairro'; $('#feeMsg').textContent = ''; }
+    } else { feeTxt = 'Retirada'; }
+    $('#sum').innerHTML = `<div><span>Subtotal</span><span>${brl(sub)}</span></div><div><span>Entrega</span><span>${esc(feeTxt)}</span></div><div class="tot"><span>Total</span><b>${brl(sub + fee)}</b></div>`;
+  }
+
+  /* ---------- Painel ---------- */
+  function openPanel(view = 'cart') {
+    $('#cartView').classList.toggle('hidden', view !== 'cart'); $('#doneView').classList.toggle('hidden', view === 'cart');
+    $('#sheetTitle').textContent = view === 'cart' ? 'Seu pedido' : 'Acompanhar pedido';
+    $('#panel').classList.add('open'); $('#panel').setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden';
+  }
+  function closePanel() { $('#panel').classList.remove('open'); $('#panel').setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; clearInterval(S.pollTimer); }
+
+  /* ---------- Checkout ---------- */
+  function restoreForm() {
+    const saved = store.get('customer', {}); const f = $('#checkout');
+    ['name', 'phone', 'neighborhood', 'cep', 'street', 'number', 'complement', 'reference'].forEach(k => { if (saved[k]) f[k].value = saved[k]; });
+  }
+  function readForm() {
+    const f = $('#checkout'); const v = k => f[k].value.trim();
+    return { name: v('name'), phone: v('phone'), fulfillment: f.fulfillment.value, payment_method: f.payment_method.value, change_for: v('change_for'), coupon_code: v('coupon_code'), notes: v('notes'),
+      address: { neighborhood: v('neighborhood'), cep: v('cep'), street: v('street'), number: v('number'), complement: v('complement'), reference: v('reference') } };
+  }
+  function validate(d) {
+    $$('#checkout .bad').forEach(el => el.classList.remove('bad'));
+    const f = $('#checkout'); const bad = [];
+    if (!d.name) bad.push('name');
+    if (d.phone.replace(/\D/g, '').length < 10) bad.push('phone');
+    if (d.fulfillment === 'delivery') ['neighborhood', 'street', 'number'].forEach(k => { if (!d.address[k]) bad.push(k); });
+    bad.forEach(k => f[k].classList.add('bad'));
+    if (bad.length) { f[bad[0]].focus(); return bad[0] === 'phone' ? 'Informe seu WhatsApp com DDD.' : 'Preencha os campos destacados.'; }
+    return '';
+  }
+  function utm() { const p = new URLSearchParams(location.search); const o = {}; ['utm_source', 'utm_medium', 'utm_campaign'].forEach(k => { if (p.get(k)) o[k.slice(4)] = p.get(k); }); return o; }
+
+  async function submit(ev) {
+    ev.preventDefault();
+    const err = $('#err'); err.classList.add('hidden');
+    if (!S.cart.length) return;
+    const d = readForm(); const msg = validate(d);
+    if (msg) { err.textContent = msg; err.classList.remove('hidden'); return; }
+    store.set('customer', { name: d.name, phone: d.phone, ...d.address });
+    const payload = { customer: { name: d.name, phone: d.phone }, fulfillment: d.fulfillment, address: d.fulfillment === 'delivery' ? d.address : undefined,
+      payment_method: d.payment_method, change_for: d.payment_method === 'cash' ? d.change_for : '', coupon_code: d.coupon_code, notes: d.notes, utm: utm(),
+      items: S.cart.map(l => ({ flavors: l.flavors, size: l.size, quantity: l.qty })) };
+    const btn = $('#sendBtn'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try {
+      if (!S.apiOk) throw Object.assign(new Error('offline'), { offline: true });
+      const key = store.get('pending_key', null) || (Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+      store.set('pending_key', key);
+      const res = await api('store/checkout', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload) });
+      store.set('pending_key', null);
+      const order = { ...res, customer: d, lines: S.cart.map(l => ({ name: lineName(l), qty: l.qty, price: linePrice(l) })) };
+      store.set('last_order', { code: res.code, id: res.id });
+      S.cart = []; saveCart(); renderCart(); renderCatalog();
+      showDone(order);
+    } catch (e) {
+      if (e.offline || !e.status || e.status >= 500) {
+        sendWhatsApp(waText(null, d));
+        err.textContent = 'Não conseguimos registrar online agora, então abrimos o WhatsApp da loja com o seu pedido.';
+      } else { err.textContent = e.message; if (e.details?.field && $('#checkout')[e.details.field]) $('#checkout')[e.details.field].classList.add('bad'); }
+      err.classList.remove('hidden');
+    } finally { btn.disabled = !flag('store_open'); btn.textContent = flag('store_open') ? 'Fazer pedido' : 'Loja fechada no momento'; }
+  }
+
+  const PAY = { pix: 'Pix', card: 'Cartão', cash: 'Dinheiro' };
+  function waText(order, d) {
+    const lines = order ? order.items.map(i => `• ${i.quantity}x ${i.name} – ${brl(i.line_total)}`) : S.cart.map(l => { const [nm, sz] = lineName(l); return `• ${l.qty}x ${nm}${sz ? ' (' + sz + ')' : ''} – ${brl(linePrice(l) * l.qty)}`; });
+    let m = `🍕 *PEDIDO${order ? ' #' + order.id + ' (código ' + order.code + ')' : ''} – ${(S.settings.store_name || 'PIZZA CATEDRAL').toUpperCase()}*\n\n${lines.join('\n')}\n`;
+    if (order) { m += `\nSubtotal: ${brl(order.subtotal)}`; if (order.discount) m += `\nDesconto: -${brl(order.discount)}`; m += `\nEntrega: ${order.fulfillment === 'pickup' ? 'retirada' : order.fee_pending ? 'a confirmar' : brl(order.delivery_fee)}\n*Total: ${brl(order.total)}*`; }
+    else m += `\n*Total dos itens: ${brl(subtotal())}*`;
+    m += `\n\n👤 ${d.name} · ${d.phone}`;
+    if (d.fulfillment === 'pickup') m += '\n🏠 Retirada no local';
+    else { const a = d.address; m += `\n📍 ${a.street}, ${a.number}${a.complement ? ' – ' + a.complement : ''} – ${a.neighborhood}${a.reference ? ' (ref.: ' + a.reference + ')' : ''}`; }
+    m += `\n💳 ${PAY[d.payment_method]}${d.payment_method === 'cash' && d.change_for ? ' (troco p/ R$ ' + d.change_for + ')' : ''}`;
+    if (d.notes) m += `\n📝 ${d.notes}`;
+    return m;
+  }
+  function sendWhatsApp(text) { const wa = (S.settings.whatsapp || '5531982573496').replace(/\D/g, ''); window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener'); }
+
+  /* ---------- Pedido concluído / acompanhamento ---------- */
+  function timeline(status, fulfillment) {
+    if (status === 'cancelled') return '<p class="err">Este pedido foi cancelado. Fale com a loja pelo WhatsApp.</p>';
+    const steps = STATUS.filter(([k]) => !(fulfillment === 'pickup' && k === 'out_for_delivery')).map(([k, l]) => [k, fulfillment === 'pickup' && k === 'ready' ? 'Pronto para retirar' : fulfillment === 'pickup' && k === 'delivered' ? 'Retirado' : l]);
+    const idx = Math.max(0, steps.findIndex(([k]) => k === (status === 'new' ? 'received' : status)));
+    return `<ul class="timeline">${steps.map(([, l], i) => `<li class="${i < idx ? 'ok' : i === idx ? 'ok now' : ''}">${esc(l)}</li>`).join('')}</ul>`;
+  }
+  function showDone(order) {
+    $('#doneView').innerHTML = `<div class="done"><div class="big">🎉</div><h3>Pedido #${order.id} recebido!</h3><p>Guarde o código do seu pedido:</p><span class="code">${esc(order.code)}</span>
+      ${order.fee_pending ? '<p>A taxa de entrega do seu bairro será confirmada pela loja.</p>' : order.area ? `<p>Previsão: ${order.area.estimated_min}–${order.area.estimated_max} min</p>` : ''}
+      <div id="trackBox">${timeline(order.status, order.fulfillment)}</div>
+      <div class="items">${order.items.map(i => `<div><span>${i.quantity}x ${esc(i.name)}</span><span>${brl(i.line_total)}</span></div>`).join('')}
+        ${order.discount ? `<div><span>Desconto</span><span>−${brl(order.discount)}</span></div>` : ''}
+        <div><span>Entrega</span><span>${order.fulfillment === 'pickup' ? 'Retirada' : order.fee_pending ? 'a confirmar' : brl(order.delivery_fee)}</span></div>
+        <div><b>Total</b><b>${brl(order.total)}</b></div></div>
+      <a class="wa-btn" id="waDone" href="#">💬 Enviar comprovante no WhatsApp</a>
+      <button type="button" class="ghost-btn" data-close>Voltar ao cardápio</button></div>`;
+    $('#waDone').onclick = e => { e.preventDefault(); sendWhatsApp(waText(order, order.customer)); };
+    $('#trackLink').classList.remove('hidden');
+    openPanel('done'); poll(order.code, order.fulfillment);
+  }
+  async function openTrack(code) {
+    $('#doneView').innerHTML = '<p class="loading">Buscando seu pedido…</p>'; openPanel('done');
+    try {
+      const o = await api('store/track/' + encodeURIComponent(code));
+      $('#doneView').innerHTML = `<div class="done"><h3>Pedido #${o.id}</h3><span class="code">${esc(o.code)}</span><div id="trackBox">${timeline(o.status, o.fulfillment)}</div>
+        <div class="items">${o.items.map(i => `<div><span>${i.quantity}x ${esc(i.name)}</span><span>${brl(i.line_total)}</span></div>`).join('')}<div><b>Total</b><b>${brl(o.total)}</b></div></div>
+        <button type="button" class="ghost-btn" data-close>Voltar ao cardápio</button></div>`;
+      poll(o.code, o.fulfillment);
+    } catch (e) { $('#doneView').innerHTML = `<div class="done"><p class="err">${esc(e.message)}</p><button type="button" class="ghost-btn" data-close>Voltar</button></div>`; }
+  }
+  function poll(code, fulfillment) {
+    clearInterval(S.pollTimer);
+    S.pollTimer = setInterval(async () => {
+      try { const o = await api('store/track/' + code); const box = $('#trackBox'); if (box) box.innerHTML = timeline(o.status, fulfillment); if (['delivered', 'cancelled'].includes(o.status)) clearInterval(S.pollTimer); } catch (e) { /* tenta de novo */ }
+    }, 20000);
+  }
+
+  /* ---------- Eventos ---------- */
+  document.addEventListener('click', e => {
+    const t = e.target.closest('button, a'); if (!t) return;
+    if (t.matches('[data-size]') && t.classList.contains('size')) { S.size = t.dataset.size; store.set('size', S.size); renderSizes(); renderCatalog(); return; }
+    if (t.matches('[data-mode]')) { setMode(t.dataset.mode); return; }
+    if (t.matches('[data-add]')) { onAdd(t); return; }
+    if (t.matches('[data-close]')) { closePanel(); return; }
+    if (t.matches('#cartItems [data-d]')) { const l = S.cart[+t.dataset.i]; l.qty += +t.dataset.d; if (l.qty <= 0) S.cart.splice(+t.dataset.i, 1); saveCart(); renderCart(); renderCatalog(); }
+  });
+  $('#cartBtn').onclick = () => openPanel('cart');
+  $('#cartTop').onclick = () => openPanel('cart');
+  $('#trackLink').onclick = () => { const o = store.get('last_order', null); if (o) openTrack(o.code); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
+  $('#checkout').addEventListener('submit', submit);
+  $('#checkout').addEventListener('input', e => { e.target.classList.remove('bad'); if (['neighborhood', 'cep'].includes(e.target.name)) renderSummary(); });
+  $('#checkout').addEventListener('change', e => {
+    if (e.target.name === 'fulfillment') { $('#addrBox').classList.toggle('hidden', e.target.value === 'pickup'); renderSummary(); }
+    if (e.target.name === 'payment_method') $('#changeBox').classList.toggle('hidden', e.target.value !== 'cash');
+  });
+  $('#year').textContent = new Date().getFullYear();
+  restoreForm();
+  load();
+})();

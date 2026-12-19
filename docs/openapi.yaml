@@ -12,12 +12,56 @@ security:
   - ApiKeyAuth: []
   - BearerAuth: []
 tags:
+  - name: Store
+    description: Loja virtual da página inicial (pública, mesmo domínio)
   - name: Catalog
   - name: Orders
   - name: Customers
   - name: Delivery
   - name: Coupons
 paths:
+  /store/bootstrap:
+    get:
+      security: []
+      tags: [Store]
+      summary: Configurações públicas, categorias, produtos com tamanhos e áreas de entrega
+      responses:
+        '200': {description: Dados da vitrine}
+  /store/checkout:
+    post:
+      security: []
+      tags: [Store]
+      summary: Cria pedido da loja; preço, taxa de entrega e desconto são calculados no servidor
+      parameters:
+        - {in: header, name: Idempotency-Key, schema: {type: string}, required: false}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              customer: {name: Maria, phone: '31999990000'}
+              fulfillment: delivery
+              address: {street: Rua A, number: '10', neighborhood: Jardim Guanabara, complement: '', reference: ''}
+              payment_method: cash
+              change_for: '100'
+              coupon_code: ''
+              notes: sem cebola
+              items:
+                - {flavors: [1, 2], size: g, quantity: 1}
+      responses:
+        '201': {description: 'Pedido criado (id, code, totais)'}
+        '422': {description: Dados inválidos}
+        '423': {description: Loja fechada}
+  /store/track/{code}:
+    get:
+      security: []
+      tags: [Store]
+      summary: Status do pedido pelo código de 8 caracteres
+      parameters:
+        - {in: path, name: code, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Status e itens}
+        '404': {description: Pedido não encontrado}
   /health:
     get:
       security: []

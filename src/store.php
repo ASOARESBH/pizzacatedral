@@ -6,6 +6,7 @@ declare(strict_types=1);
  *   GET  /api/v1/store/bootstrap      configurações públicas, categorias, produtos e áreas de entrega
  *   POST /api/v1/store/checkout       cria o pedido (preço, taxa e desconto calculados no servidor)
  *   GET  /api/v1/store/track/{codigo} status do pedido para o cliente acompanhar
+ *   POST /api/v1/orders/manual        pedido lançado pela equipe no painel (porta, telefone, WhatsApp...)
  *
  * A loja é servida pelo mesmo domínio da API, por isso não precisa de token: o servidor
  * nunca confia em preços ou taxas enviados pelo navegador.
@@ -169,25 +170,47 @@ function store_combo_discount(array $items, array $settings): array {
     return [money($discount), $n];
 }
 
-function store_checkout(array $data): never {
-    $settings = store_settings();
-    if (!store_flag($settings, 'store_open', true)) fail($settings['closed_message'] ?? 'A loja está fechada no momento.', 423);
+/** Canais de um pedido manual (lançado pela equipe no painel). */
+const MANUAL_CHANNELS = ['balcao' => 'Balcão / porta', 'telefone' => 'Telefone', 'whatsapp' => 'WhatsApp', 'outro' => 'Outro'];
 
+/** POST orders/manual: mesmo cadastro do pedido online, lançado pela equipe; entra com origem "manual". */
+function admin_manual_order(array $data): never {
+    require_permission('orders.manage');
+    store_checkout($data, true);
+}
+
+/**
+ * Cria o pedido com preços, taxa e desconto calculados no servidor.
+ * $manual = true quando a equipe lança o pedido no painel: vale com a loja fechada, sem pedido mínimo,
+ * pagamento presencial (dinheiro, cartão ou Pix), telefone opcional na retirada e taxa de entrega informada à mão.
+ */
+function store_checkout(array $data, bool $manual = false): never {
+    $settings = store_settings();
+    if (!$manual && !store_flag($settings, 'store_open', true)) fail($settings['closed_message'] ?? 'A loja está fechada no momento.', 423);
+
+    $fulfillment = ($data['fulfillment'] ?? 'delivery') === 'pickup' ? 'pickup' : 'delivery';
     $customer = (array)($data['customer'] ?? []);
     $name = safe_string($customer['name'] ?? '', 120);
     $phone = preg_replace('/\D/', '', (string)($customer['phone'] ?? '')) ?? '';
-    if ($name === '') fail('Informe seu nome.', 422, ['field' => 'name']);
-    if (strlen($phone) < 10 || strlen($phone) > 13) fail('Informe um telefone com DDD.', 422, ['field' => 'phone']);
+    if ($name === '') fail($manual ? 'Informe o nome do cliente.' : 'Informe seu nome.', 422, ['field' => 'name']);
+    $phoneOptional = $manual && $fulfillment === 'pickup' && $phone === '';
+    if (!$phoneOptional && (strlen($phone) < 10 || strlen($phone) > 13)) fail('Informe um telefone com DDD.', 422, ['field' => 'phone']);
 
-    $fulfillment = ($data['fulfillment'] ?? 'delivery') === 'pickup' ? 'pickup' : 'delivery';
-    if ($fulfillment === 'pickup' && !store_flag($settings, 'pickup_enabled', true)) fail('Retirada no local indisponível.', 422);
+    if (!$manual && $fulfillment === 'pickup' && !store_flag($settings, 'pickup_enabled', true)) fail('Retirada no local indisponível.', 422);
     $payment = (string)($data['payment_method'] ?? '');
     $payOptions = store_payment_options($settings);
-    if (!payment_method_allowed($payment, $payOptions)) fail('Escolha a forma de pagamento.', 422, ['field' => 'payment_method']);
+    $allowed = $manual ? in_array($payment, DELIVERY_METHODS, true) : payment_method_allowed($payment, $payOptions);
+    if (!$allowed) fail('Escolha a forma de pagamento.', 422, ['field' => 'payment_method']);
     $online = in_array($payment, MP_ONLINE_METHODS, true);
+    $channel = $manual ? (string)($data['channel'] ?? 'balcao') : '';
+    if ($manual && !isset(MANUAL_CHANNELS[$channel])) $channel = 'outro';
+    $paidNow = $manual && !empty($data['paid']);
+    $feeOverride = $manual && isset($data['delivery_fee']) && trim((string)$data['delivery_fee']) !== '' ? money(str_replace(',', '.', (string)$data['delivery_fee'])) : null;
     $email = strtolower(safe_string($customer['email'] ?? '', 180));
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('E-mail inválido.', 422, ['field' => 'email']);
     $fields = checkout_fields($settings);
+    // No pedido manual todos os campos opcionais ficam disponíveis e nenhum é obrigatório.
+    if ($manual) $fields = array_map(fn() => 'optional', $fields);
     if ($fields['email'] === 'hidden' && $payment !== 'mp_pix') $email = '';
     if ($payment === 'mp_pix' && $email === '') fail('Informe seu e-mail para receber o Pix do Mercado Pago.', 422, ['field' => 'email']);
     if ($fields['email'] === 'required' && $email === '') fail('Informe seu e-mail para acompanhar o pedido.', 422, ['field' => 'email']);
@@ -199,7 +222,7 @@ function store_checkout(array $data): never {
     $pdo = db();
     [$items, $subtotal] = store_build_items($pdo, (array)($data['items'] ?? []));
     $minimum = money($settings['order_minimum'] ?? 0);
-    if ($minimum > 0 && $subtotal < $minimum) fail('Pedido abaixo do valor mínimo de ' . number_format($minimum, 2, ',', '.') . '.', 422);
+    if (!$manual && $minimum > 0 && $subtotal < $minimum) fail('Pedido abaixo do valor mínimo de ' . number_format($minimum, 2, ',', '.') . '.', 422);
 
     $address = []; $area = null; $deliveryFee = 0.0; $feePending = false;
     if ($fulfillment === 'delivery') {
@@ -219,15 +242,16 @@ function store_checkout(array $data): never {
         }
         // Taxa oficial calculada no servidor (distância → área → a confirmar); valores do navegador são ignorados.
         $quote = delivery_quote($address, $phone, $subtotal, $settings);
-        if (in_array($quote['method'], ['fora_do_raio', 'recusado'], true)) fail($quote['message'], 422, ['field' => 'neighborhood']);
+        if (in_array($quote['method'], ['fora_do_raio', 'recusado'], true) && $feeOverride === null) fail($quote['message'] . ($manual ? ' Para lançar mesmo assim, informe a taxa de entrega.' : ''), 422, ['field' => 'neighborhood']);
         $area = $quote['area'];
         $deliveryFee = money($quote['fee']);
         $feePending = (bool)$quote['pending'];
+        if ($feeOverride !== null) { $deliveryFee = $feeOverride; $feePending = false; }
         if ($online && $feePending) fail('Para pagar online precisamos calcular a taxa de entrega do seu endereço. Confira o CEP e o número ou escolha pagar na entrega.', 422, ['field' => 'payment_method']);
-        if ($area && $subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422);
+        if (!$manual && $area && $subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422);
         $address['entrega'] = array_filter(['metodo' => $quote['method'], 'km' => $quote['km'], 'km_total' => $quote['km_total'], 'ida_e_volta' => $quote['round_trip'],
             'valor_km' => $quote['price_per_km'], 'nivel' => $quote['level'], 'entregas_nivel' => $quote['level_count'] ?? null, 'rota' => $quote['route'] ?? null,
-            'precisao' => $quote['precision'], 'lat' => $quote['lat'] ?? null, 'lng' => $quote['lng'] ?? null], fn($v) => $v !== null);
+            'precisao' => $quote['precision'], 'lat' => $quote['lat'] ?? null, 'lng' => $quote['lng'] ?? null, 'taxa_manual' => $feeOverride !== null ? true : null], fn($v) => $v !== null);
     }
 
     $discount = 0.0; $coupon = null;
@@ -244,6 +268,7 @@ function store_checkout(array $data): never {
     $total = max(0, money($subtotal - $discount + $deliveryFee));
 
     $notes = [];
+    if ($manual) $notes[] = 'PEDIDO MANUAL (' . MANUAL_CHANNELS[$channel] . ')';
     if ($combos) $notes[] = $combos . 'x ' . ($settings['combo_label'] ?: 'Combo') . ' (-R$ ' . number_format($comboDiscount, 2, ',', '.') . ')';
     $notes[] = $fulfillment === 'pickup' ? 'RETIRADA NO LOCAL' : 'ENTREGA';
     if ($feePending) $notes[] = 'Taxa de entrega a confirmar (bairro não cadastrado)';
@@ -260,9 +285,12 @@ function store_checkout(array $data): never {
             $s->execute([tid(), $idem]);
             if ($found = $s->fetch()) { $pdo->rollBack(); ok(['id' => (int)$found['id'], 'code' => substr((string)$found['external_order_id'], 5), 'total' => money($found['total']), 'duplicate' => true]); }
         }
-        $s = $pdo->prepare('SELECT id FROM customers WHERE tenant_id=? AND phone=? LIMIT 1');
-        $s->execute([tid(), $phone]);
-        $customerId = (int)($s->fetchColumn() ?: 0);
+        $customerId = 0;
+        if ($phone !== '') { // sem telefone (retirada no balcão) não dá para reconhecer o cliente: cria um cadastro novo
+            $s = $pdo->prepare('SELECT id FROM customers WHERE tenant_id=? AND phone=? LIMIT 1');
+            $s->execute([tid(), $phone]);
+            $customerId = (int)($s->fetchColumn() ?: 0);
+        }
         if ($customerId) {
             $pdo->prepare('UPDATE customers SET name=?, whatsapp=?, email=COALESCE(NULLIF(?,\'\'),email), updated_at=? WHERE id=? AND tenant_id=?')->execute([$name, $phone, $email, now_utc(), $customerId, tid()]);
         } else {
@@ -274,17 +302,19 @@ function store_checkout(array $data): never {
             $s->execute([tid(), $customerId, $address['street'], $address['number']]);
             if (!$s->fetchColumn()) {
                 $pdo->prepare('INSERT INTO customer_addresses(tenant_id,customer_id,label,street,number,complement,neighborhood,city,state,cep,reference,is_default,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-                    ->execute([tid(), $customerId, 'Loja virtual', $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
+                    ->execute([tid(), $customerId, $manual ? 'Pedido manual' : 'Loja virtual', $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
             }
         }
-        $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor];
+        $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor] + ($manual ? ['canal' => $channel, 'lancado_por' => (string)(current_user(false)['name'] ?? '')] : []);
+        $source = $manual ? 'manual' : 'loja';
+        $payStatus = $online ? 'pending' : ($paidNow ? 'paid' : 'on_delivery');
         $pdo->prepare('INSERT INTO orders(tenant_id,external_order_id,idempotency_key,customer_id,status,subtotal,discount,delivery_fee,total,payment_method,payment_status,delivery_area_id,delivery_address,notes,source,utm,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([tid(), 'loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, $online ? 'pending' : 'on_delivery', $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), 'loja', json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
+            ->execute([tid(), 'loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, $payStatus, $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), $source, json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
         $orderId = (int)$pdo->lastInsertId();
         $itemStmt = $pdo->prepare('INSERT INTO order_items(tenant_id,order_id,product_id,size_id,name,quantity,unit_price,line_total,created_at) VALUES(?,?,?,?,?,?,?,?,?)');
         foreach ($items as $it) $itemStmt->execute([tid(), $orderId, $it['product_id'], $it['size_id'], $it['name'], $it['quantity'], $it['unit_price'], $it['line_total'], now_utc()]);
         // Pagamento na entrega fica registrado já; o online é criado no Mercado Pago logo após gravar o pedido.
-        if (!$online) $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $orderId, $payment, 'on_delivery', $total, now_utc(), now_utc()]);
+        if (!$online) $pdo->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,paid_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')->execute([tid(), $orderId, $payment, $payStatus, $total, $paidNow ? now_utc() : null, now_utc(), now_utc()]);
         if ($coupon) {
             $pdo->prepare('UPDATE coupons SET usage_count=usage_count+1, updated_at=? WHERE id=? AND tenant_id=?')->execute([now_utc(), $coupon['id'], tid()]);
             $pdo->prepare('INSERT INTO coupon_redemptions(tenant_id,coupon_id,order_id,customer_id,discount,created_at) VALUES(?,?,?,?,?,?)')->execute([tid(), $coupon['id'], $orderId, $customerId, $couponDiscount, now_utc()]);
@@ -293,10 +323,10 @@ function store_checkout(array $data): never {
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 
-    audit('create', 'order', $orderId, [], ['total' => $total, 'source' => 'loja'], 'store');
-    enqueue_webhook('order.created', ['order_id' => $orderId, 'status' => 'received']);
-    log_debug('store', 'Pedido criado pela loja', ['order_id' => $orderId, 'items' => count($items)]);
-    $pay = ['payment_method' => $payment, 'payment_label' => payment_label($payment), 'payment_status' => $online ? 'pending' : 'on_delivery'];
+    audit('create', 'order', $orderId, [], ['total' => $total, 'source' => $source] + ($manual ? ['channel' => $channel] : []), $manual ? 'panel' : 'store');
+    enqueue_webhook('order.created', ['order_id' => $orderId, 'status' => 'received', 'source' => $source]);
+    log_debug('store', $manual ? 'Pedido manual lançado no painel' : 'Pedido criado pela loja', ['order_id' => $orderId, 'items' => count($items)]);
+    $pay = ['payment_method' => $payment, 'payment_label' => payment_label($payment), 'payment_status' => $payStatus];
     if ($payment === 'mp_pix') {
         $r = mp_create_pix(mp_order_by_code($code), $settings, $email);
         $pay = array_merge($pay, $r);
@@ -305,7 +335,7 @@ function store_checkout(array $data): never {
     }
     ok([
         'payment' => $pay,
-        'id' => $orderId, 'code' => $code, 'status' => 'received', 'items' => $items,
+        'id' => $orderId, 'code' => $code, 'status' => 'received', 'source' => $source, 'channel' => $channel ?: null, 'items' => $items,
         'subtotal' => $subtotal, 'discount' => $discount, 'combo_discount' => $comboDiscount, 'combos' => $combos, 'delivery_fee' => $deliveryFee, 'fee_pending' => $feePending,
         'total' => $total, 'fulfillment' => $fulfillment,
         'area' => $area ? ['name' => $area['name'], 'estimated_min' => (int)$area['estimated_min'], 'estimated_max' => (int)$area['estimated_max']] : null,

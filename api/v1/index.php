@@ -80,7 +80,7 @@ try {
         case 'delivery-areas': catalog_delivery_areas(); break;
         case 'menu': catalog_products(); break;
         case 'customers': customers_route($id, $sub); break;
-        case 'orders': orders_route($id, $sub); break;
+        case 'orders': if (($segments[1] ?? '') === 'manual' && method() === 'POST') admin_manual_order(request_json()); orders_route($id, $sub); break;
         case 'coupons': coupons_route($segments[1] ?? $sub); break;
         case 'delivery': delivery_check(); break;
         case 'dashboard': dashboard(); break;
@@ -222,6 +222,9 @@ function orders_route(?int $id, string $sub): never {
         [$page, $per, $offset] = pagination();
         $where = ['o.tenant_id=?']; $params = [tid()];
         if (!empty($_GET['status'])) { $where[] = 'o.status=?'; $params[] = safe_string($_GET['status'], 30); }
+        $origin = (string)($_GET['source'] ?? '');
+        if ($origin === 'manual') $where[] = "o.source='manual'";
+        elseif ($origin === 'online') $where[] = "(o.source IS NULL OR o.source<>'manual')";
         $w = ' WHERE ' . implode(' AND ', $where);
         $count = db()->prepare('SELECT COUNT(*) FROM orders o' . $w); $count->execute($params);
         $stmt = db()->prepare('SELECT o.*,c.name customer_name,c.phone customer_phone FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id' . $w . ' ORDER BY o.id DESC LIMIT ' . $per . ' OFFSET ' . $offset);

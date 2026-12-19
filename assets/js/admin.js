@@ -121,7 +121,7 @@
   const SETTINGS_FORM=[
     ['Funcionamento',[['store_open','Loja aberta para pedidos','bool'],['closed_message','Mensagem quando fechada'],['opening_hours','Horário (aparece na loja)','text','Ex.: Ter a Dom, 18h às 23h30']]],
     ['Identidade',[['logo_url','Logo','image'],['theme_color','Cor do navegador no celular','text','#7a0d0d'],['store_name','Nome da loja'],['tagline','Slogan'],['promo_title','Faixa de promoção (título)'],['promo_subtitle','Faixa de promoção (subtítulo)'],['promo_note','Aviso no rodapé']]],
-    ['Contato',[['whatsapp','WhatsApp que recebe os pedidos (só números, com 55)'],['phone_display','Telefone exibido'],['address','Endereço'],['instagram','Instagram (sem @)'],['ifood_url','Link do iFood (opcional)']]],
+    ['Contato',[['whatsapp','WhatsApp que recebe os pedidos (só números, com 55)'],['phone_display','Telefone exibido'],['address','Endereço'],['instagram','Instagram (sem @)'],['google_business_url','Link do Google Meu Negócio (perfil da empresa)'],['ifood_url','Link do iFood (opcional)']]],
     ['Combo (desconto automático no carrinho)',[['combo_label','Nome do combo','text','Combo: Pizza Grande + Coca-Cola 2 L'],['combo_price','Preço do combo (R$, vazio = sem combo)','text','63.00'],['combo_size_slug','Tamanho da pizza no combo (p, m ou g)','text','g'],['combo_product_slug','Produto do combo (identificador)','text','coca-cola-2l']]],
     ['Entrega e pedido',[['pickup_enabled','Permitir retirada no local','bool'],['delivery_unlisted','Bairro sem taxa cadastrada','select',[['accept','Aceitar e combinar a taxa'],['reject','Não aceitar']]],['order_minimum','Pedido mínimo (R$, 0 = sem mínimo)']]]
   ];

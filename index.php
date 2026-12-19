@@ -26,7 +26,7 @@ if ($offline) {
     // Dados mínimos da loja principal para montar o HTML; o cardápio vem do js/store.js.
     $data = ['settings' => ['store_name' => 'Pizza Catedral', 'tagline' => 'Sabor Divino!', 'logo_url' => 'assets/images/logo.jpg', 'whatsapp' => '5531982573496', 'phone_display' => '(31) 98257-3496',
         'address' => 'Rua Geraldo Ferreira de Abreu, 383 – Jardim Guanabara – BH', 'city' => 'Belo Horizonte - MG', 'instagram' => 'pizzacatedralbh',
-        'promo_title' => 'Preço promocional de inauguração', 'promo_subtitle' => 'Qualquer sabor', 'promo_note' => 'Preços promocionais por tempo limitado.'], 'products' => []];
+        'promo_title' => 'Preço promocional de inauguração', 'promo_subtitle' => 'Qualquer sabor', 'promo_note' => 'Preços promocionais por tempo limitado.', 'google_business_url' => 'https://www.google.com/search?q=Pizza+Catedral+BH&stick=H4sIAAAAAAAA_-NgU1I2qEg0szA1TTEztEhKMzWztDKoME82TTRJTjE0NTQ2NU82Sl3EKhiQWVWVqOCcWJKaUpSYo-DkAQC4h4xjOwAAAA&hl=pt-BR'], 'products' => []];
 }
 $st = $data['settings'];
 $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
@@ -64,7 +64,11 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/store.css?v=4">
+<link rel="stylesheet" href="assets/vendor/fontawesome/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/vendor/fontawesome/css/brands.min.css">
+<link rel="stylesheet" href="assets/vendor/fontawesome/css/solid.min.css">
+<link rel="stylesheet" href="assets/vendor/fontawesome/css/regular.min.css">
+<link rel="stylesheet" href="css/store.css?v=5">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -117,10 +121,11 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
   <div id="catalog"><p class="loading">Carregando cardápio…</p></div>
 
   <section class="info" aria-label="Contato e endereço">
-    <a class="line" id="waLink" href="#" target="_blank" rel="noopener"><span class="ic">💬</span><span><b data-s="phone_display"><?= $e($st['phone_display'] ?? '') ?></b><small>WhatsApp</small></span></a>
-    <a class="line" id="mapLink" href="#" target="_blank" rel="noopener"><span class="ic">📍</span><span><b data-s="address"><?= $e($st['address'] ?? '') ?></b><small>Abrir no mapa</small></span></a>
-    <a class="line" id="igLink" href="#" target="_blank" rel="noopener"><span class="ic">📷</span><span><b id="igText">@<?= $e($st['instagram'] ?? '') ?></b><small>Instagram</small></span></a>
-    <div class="line hidden" id="hoursLine"><span class="ic">🕒</span><span><b data-s="opening_hours"></b><small>Horário de funcionamento</small></span></div>
+    <a class="line" id="waLink" href="#" target="_blank" rel="noopener"><span class="ic ic-wa"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i></span><span><b data-s="phone_display"><?= $e($st['phone_display'] ?? '') ?></b><small>Pedir pelo WhatsApp</small></span></a>
+    <a class="line" id="igLink" href="#" target="_blank" rel="noopener"><span class="ic ic-ig"><i class="fa-brands fa-instagram" aria-hidden="true"></i></span><span><b id="igText">@<?= $e($st['instagram'] ?? '') ?></b><small>Siga no Instagram</small></span></a>
+    <a class="line" id="gLink" href="<?= $e($st['google_business_url'] ?? '#') ?>" target="_blank" rel="noopener"><span class="ic ic-g"><i class="fa-brands fa-google" aria-hidden="true"></i></span><span><b><?= $e($st['store_name'] ?? 'Nossa loja') ?> no Google</b><small>Avaliações, fotos e horários · deixe sua avaliação</small></span></a>
+    <a class="line" id="mapLink" href="#" target="_blank" rel="noopener"><span class="ic ic-map"><i class="fa-solid fa-location-dot" aria-hidden="true"></i></span><span><b data-s="address"><?= $e($st['address'] ?? '') ?></b><small>Como chegar</small></span></a>
+    <div class="line hidden" id="hoursLine"><span class="ic ic-clock"><i class="fa-regular fa-clock" aria-hidden="true"></i></span><span><b data-s="opening_hours"></b><small>Horário de funcionamento</small></span></div>
   </section>
   <p class="note" data-s="promo_note"><?= $e($st['promo_note'] ?? '') ?></p>
 </main>
@@ -212,6 +217,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=4"></script>
+<script src="js/store.js?v=5"></script>
 </body>
 </html>

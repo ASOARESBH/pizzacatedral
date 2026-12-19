@@ -71,8 +71,9 @@
     else try { data = await api('store/bootstrap'); S.apiOk = true; }
     catch (e) { data = FALLBACK; S.apiOk = false; console.warn('[loja] usando cardápio de contingência:', e.message); }
     S.settings = data.settings || {}; S.categories = data.categories || []; S.products = data.products || []; S.areas = data.delivery_areas || [];
+    S.fields = data.checkout_fields || {}; S.flow = data.order_flow || { mode: 'free', steps: [] };
     S.payments = data.payments || { online: { pix: false, card: false }, delivery: { cash: true, card: true, pix: true } };
-    renderPayOptions();
+    renderPayOptions(); applyFields();
     S.cart = S.cart.filter(l => l.flavors.every(id => sizeOf(product(id), l.size)));
     const pizzaSizes = sizeSlugs();
     if (pizzaSizes.length && !pizzaSizes.includes(S.size)) S.size = pizzaSizes[pizzaSizes.length - 1];
@@ -139,7 +140,39 @@
     const list = S.categories.map(c => ({ ...c, items: S.products.filter(p => Number(p.category_id) === Number(c.id)) }));
     const orphans = S.products.filter(p => !list.some(g => g.items.includes(p)));
     if (orphans.length) list.push({ id: 0, name: 'Outros', slug: 'outros', items: orphans });
-    return list.filter(g => g.items.length || g.slug === 'sobremesas' || g.slug === 'bebidas');
+    const shown = list.filter(g => g.items.length || g.slug === 'sobremesas' || g.slug === 'bebidas');
+    const steps = flowSteps();
+    if (steps.length) shown.sort((a, b) => ((steps.indexOf(a.slug) + 1) || 99) - ((steps.indexOf(b.slug) + 1) || 99));
+    return shown;
+  }
+  /* ---------- Sequência do pedido (ex.: 1 Pizzas → 2 Bebidas → 3 Sobremesas) ---------- */
+  function flowSteps() {
+    const f = S.flow || {}; if (f.mode !== 'sequence') return [];
+    return (f.steps || []).filter(slug => S.categories.some(c => c.slug === slug));
+  }
+  function catName(slug) { const c = S.categories.find(x => x.slug === slug); return c ? c.name : slug; }
+  function goTab(slug) {
+    S.tab = slug; renderCatalog();
+    // rola até o início da etapa, descontando o cabeçalho e as abas fixas
+    const stickyBottom = Math.max(...['header', '#cats'].map(q => { const el = document.querySelector(q); return el ? el.getBoundingClientRect().bottom : 0; }));
+    const top = $('#catalog').getBoundingClientRect().top + window.scrollY - stickyBottom - 8;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }
+  /* Depois de adicionar um item de uma etapa, leva o cliente para a próxima; na última, abre o carrinho */
+  function flowNext(fromSlug) {
+    const steps = flowSteps(); const i = steps.indexOf(fromSlug);
+    if (i < 0) return;
+    if (i < steps.length - 1) { goTab(steps[i + 1]); toast(`Agora escolha ${catName(steps[i + 1]).toLowerCase()} (ou pule)`); }
+    else openPanel('cart');
+  }
+  function flowBar(slug) {
+    const steps = flowSteps(); const i = steps.indexOf(slug);
+    if (i < 0) return '';
+    const dots = steps.map((s, k) => `<button type="button" class="fstep${k === i ? ' on' : ''}${k < i ? ' done' : ''}" data-tab="${esc(s)}"><span>${k + 1}</span>${esc(catName(s))}</button>`).join('<i class="fsep" aria-hidden="true">›</i>');
+    const next = i < steps.length - 1 ? steps[i + 1] : '';
+    const ask = i > 0 ? `<p class="fask">Vai querer ${esc(catName(slug).toLowerCase())}? Escolha abaixo ou siga sem.</p>` : '';
+    const btns = i > 0 || S.cart.length ? `<div class="fbtns">${i > 0 ? `<button type="button" class="fskip" data-flow-skip="${esc(slug)}">${next ? `Não, obrigado → ${esc(catName(next))}` : 'Não, obrigado → finalizar'}</button>` : ''}${S.cart.length ? '<button type="button" class="fdone" data-flow-done>Finalizar pedido</button>' : ''}</div>` : '';
+    return `<div class="flow-bar"><div class="fsteps">${dots}</div>${ask}${btns}</div>`;
   }
   function comboInfo() {
     const st = S.settings; const price = Number(String(st.combo_price || '').replace(',', '.'));
@@ -163,7 +196,7 @@
     const halfOn = S.mode === 'half';
     const title = pizzaTab ? '2. Sabor' : esc(g.name);
     const banner = (pizzaTab || g.slug === 'bebidas') ? comboBanner() : '';
-    $('#catalog').innerHTML = `<h2 class="sec-title" id="cat-${esc(g.slug)}">${title}</h2>${banner}` + (g.items.length
+    $('#catalog').innerHTML = flowBar(g.slug) + `<h2 class="sec-title" id="cat-${esc(g.slug)}">${title}</h2>${banner}` + (g.items.length
       ? `<div class="list">${g.items.map(p => card(p, halfOn)).join('')}</div>`
       : `<div class="empty-tab"><span aria-hidden="true">${TAB_ICON[g.slug] || '🍽️'}</span><b>Em breve!</b><p>Estamos preparando novidades de ${esc(g.name.toLowerCase())}. Enquanto isso, pergunte pelo WhatsApp.</p></div>`);
   }
@@ -205,11 +238,12 @@
   }
   function onAdd(btn) {
     const p = product(btn.dataset.add); if (!p) return;
-    if (!isPizza(p)) { addLine([Number(p.id)], btn.dataset.size); return; }
-    if (S.mode !== 'half') { addLine([Number(p.id)], S.size); return; }
+    const cat = S.tab;
+    if (!isPizza(p)) { addLine([Number(p.id)], btn.dataset.size); flowNext(cat); return; }
+    if (S.mode !== 'half') { addLine([Number(p.id)], S.size); flowNext(cat); return; }
     if (!S.halfFirst) { S.halfFirst = Number(p.id); renderCatalog(); renderHalfHint(); return; }
     if (Number(S.halfFirst) === Number(p.id)) { S.halfFirst = null; renderCatalog(); renderHalfHint(); return; }
-    addLine([Number(S.halfFirst), Number(p.id)], S.size); S.halfFirst = null; renderCatalog(); renderHalfHint();
+    addLine([Number(S.halfFirst), Number(p.id)], S.size); S.halfFirst = null; renderCatalog(); renderHalfHint(); flowNext(cat);
   }
   const saveCart = () => { store.set('cart', S.cart); if (S.quote) scheduleQuote(400); };
   const subtotal = () => S.cart.reduce((a, l) => a + linePrice(l) * l.qty, 0);
@@ -342,14 +376,35 @@
     return { name: v('name'), phone: v('phone'), fulfillment: f.fulfillment.value, payment_method: (f.querySelector('[name=payment_method]:checked') || {}).value || '', email: v('email'), change_for: v('change_for'), coupon_code: v('coupon_code'), notes: v('notes'),
       address: { neighborhood: v('neighborhood'), cep: v('cep'), street: v('street'), number: v('number'), complement: v('complement'), reference: v('reference'), city: v('city'), state: v('state') } };
   }
+  /* ---------- Campos do formulário (configurados no painel) ---------- */
+  const FIELD_BOX = { email: '#emailBox', complement: '#fComplement', reference: '#fReference', notes: '#fNotes', coupon_code: '#fCoupon' };
+  const fieldMode = k => (S.fields && S.fields[k]) || 'optional';
+  function applyFields() {
+    Object.entries(FIELD_BOX).forEach(([k, sel]) => {
+      const box = $(sel); if (!box) return; const m = fieldMode(k);
+      box.classList.toggle('hidden', m === 'hidden');
+      const opt = box.querySelector('.opt'); if (opt) opt.textContent = m === 'required' ? '*' : '(opcional)';
+    });
+    updateEmailBox();
+  }
+  function updateEmailBox() {
+    const m = (document.querySelector('[name=payment_method]:checked') || {}).value || '';
+    const pix = m === 'mp_pix'; const mode = fieldMode('email');
+    $('#emailBox').classList.toggle('hidden', mode === 'hidden' && !pix);
+    $('#emailHint').textContent = pix ? '* (o Pix e o comprovante chegam por aqui)' : mode === 'required' ? '* (para acompanhar o pedido)' : '(opcional, para acompanhar o pedido)';
+  }
   function validate(d) {
     $$('#checkout .bad').forEach(el => el.classList.remove('bad'));
     const f = $('#checkout'); const bad = [];
     if (!d.name) bad.push('name');
     if (d.phone.replace(/\D/g, '').length < 10) bad.push('phone');
     if (d.fulfillment === 'delivery') ['neighborhood', 'street', 'number'].forEach(k => { if (!d.address[k]) bad.push(k); });
+    if (d.fulfillment === 'delivery') ['complement', 'reference'].forEach(k => { if (fieldMode(k) === 'required' && !d.address[k]) bad.push(k); });
+    if ((fieldMode('email') === 'required' || d.payment_method === 'mp_pix') && !d.email) bad.push('email');
+    if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) bad.push('email');
+    if (fieldMode('notes') === 'required' && !d.notes) bad.push('notes');
     bad.forEach(k => f[k].classList.add('bad'));
-    if (bad.length) { f[bad[0]].focus(); return bad[0] === 'phone' ? 'Informe seu WhatsApp com DDD.' : 'Preencha os campos destacados.'; }
+    if (bad.length) { f[bad[0]].focus(); return bad[0] === 'phone' ? 'Informe seu WhatsApp com DDD.' : bad[0] === 'email' ? (d.email ? 'Confira seu e-mail.' : d.payment_method === 'mp_pix' ? 'Informe seu e-mail para receber o Pix.' : 'Informe seu e-mail para acompanhar o pedido.') : 'Preencha os campos destacados.'; }
     return '';
   }
   function utm() { const p = new URLSearchParams(location.search); const o = {}; ['utm_source', 'utm_medium', 'utm_campaign'].forEach(k => { if (p.get(k)) o[k.slice(4)] = p.get(k); }); return o; }
@@ -358,10 +413,10 @@
     ev.preventDefault();
     const err = $('#err'); err.classList.add('hidden');
     if (!S.cart.length) return;
-    const d = readForm(); const msg = validate(d);
-    if (msg) { err.textContent = msg; err.classList.remove('hidden'); return; }
+    const d = readForm();
     if (!d.payment_method) { err.textContent = 'Escolha a forma de pagamento.'; err.classList.remove('hidden'); return; }
-    if (d.payment_method === 'mp_pix' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) { $('#checkout').email.classList.add('bad'); $('#checkout').email.focus(); err.textContent = 'Informe seu e-mail para receber o Pix.'; err.classList.remove('hidden'); return; }
+    const msg = validate(d);
+    if (msg) { err.textContent = msg; err.classList.remove('hidden'); return; }
     if (d.payment_method.startsWith('mp_') && d.fulfillment === 'delivery' && S.quote && S.quote.pending) { err.textContent = 'A taxa do seu endereço ainda precisa ser confirmada pela loja. Para pagar online, confira CEP e número; ou escolha pagar na entrega.'; err.classList.remove('hidden'); return; }
     store.set('customer', { name: d.name, phone: d.phone, email: d.email, ...d.address });
     const payload = { customer: { name: d.name, phone: d.phone, email: d.email }, fulfillment: d.fulfillment, address: d.fulfillment === 'delivery' ? d.address : undefined,
@@ -482,7 +537,7 @@
   function payMethodChanged() {
     const m = (document.querySelector('[name=payment_method]:checked') || {}).value || '';
     $('#changeBox').classList.toggle('hidden', m !== 'cash');
-    $('#emailBox').classList.toggle('hidden', !m.startsWith('mp_'));
+    updateEmailBox();
     $('#sendBtn').textContent = !flag('store_open') ? 'Loja fechada no momento' : m === 'mp_pix' ? 'Fazer pedido e gerar Pix' : m === 'mp_card' ? 'Fazer pedido e pagar com cartão' : 'Fazer pedido';
   }
 
@@ -576,6 +631,8 @@
     if (t.matches('[data-mode]')) { setMode(t.dataset.mode); return; }
     if (t.matches('[data-tab]')) { S.tab = t.dataset.tab; renderCatalog(); const hero = $('.hero'); const y = hero.offsetTop + hero.offsetHeight - 60; if (window.scrollY > y) window.scrollTo({ top: y, behavior: 'smooth' }); return; }
     if (t.matches('[data-add]')) { onAdd(t); return; }
+    if (t.matches('[data-flow-skip]')) { flowNext(t.dataset.flowSkip); return; }
+    if (t.matches('[data-flow-done]')) { openPanel('cart'); return; }
     if (t.matches('[data-close]')) { closePanel(); return; }
     if (t.matches('#cartItems [data-d], #deskItems [data-d]')) { const l = S.cart[+t.dataset.i]; l.qty += +t.dataset.d; if (l.qty <= 0) S.cart.splice(+t.dataset.i, 1); saveCart(); renderCart(); renderCatalog(); }
   });

@@ -305,3 +305,18 @@ a.line:hover .ic{transform:scale(1.06);transition:.15s}
 .pay-switch b{display:block;font-size:.95rem}
 .pay-switch small{display:block;color:#7a5a5a;font-size:.75rem}
 .pay-switch:has(input:checked){border-color:#8b1a1a;background:#fff8ec}
+
+/* Sequência do pedido */
+.flow-bar{background:#fff8ec;border:1.5px solid #f0d9b5;border-radius:14px;padding:10px 12px;margin:12px 0 4px}
+.fsteps{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.fstep{display:inline-flex;align-items:center;gap:6px;border:0;background:none;font:inherit;font-size:.82rem;font-weight:600;color:#8a6d6d;padding:4px 6px;border-radius:20px;cursor:pointer}
+.fstep span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#ead6d6;color:#5a3a3a;font-size:.75rem}
+.fstep.on{color:#5a0d0d}.fstep.on span{background:#8b1a1a;color:#fff}
+.fstep.done span{background:#2e8b57;color:#fff}
+.fsep{color:#c9a9a9;font-style:normal}
+.fask{margin:8px 2px 0;font-size:.9rem;color:#5a3a3a}
+.fbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.fskip,.fdone{border-radius:22px;padding:8px 14px;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.fskip{background:#fff;border:1.5px solid #8b1a1a;color:#8b1a1a}
+.fdone{background:#8b1a1a;border:1.5px solid #8b1a1a;color:#fff}
+.f .opt{color:#9a7a7a;font-weight:400}

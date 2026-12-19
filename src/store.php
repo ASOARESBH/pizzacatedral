@@ -18,6 +18,33 @@ const STORE_PUBLIC_SETTINGS = [
     'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug', 'google_business_url', 'delivery_mode',
 ];
 
+/** Campos opcionais do formulário de pedido: hidden (não aparece), optional ou required. Nome, WhatsApp e endereço são sempre obrigatórios. */
+const CHECKOUT_FIELDS = ['email' => 'optional', 'complement' => 'optional', 'reference' => 'optional', 'notes' => 'optional', 'coupon_code' => 'optional'];
+const CHECKOUT_FIELD_RULES = ['email' => ['hidden', 'optional', 'required'], 'complement' => ['hidden', 'optional', 'required'], 'reference' => ['hidden', 'optional', 'required'], 'notes' => ['hidden', 'optional', 'required'], 'coupon_code' => ['hidden', 'optional']];
+
+function checkout_fields(array $settings): array {
+    $cfg = json_decode((string)($settings['checkout_fields'] ?? ''), true);
+    $out = [];
+    foreach (CHECKOUT_FIELDS as $k => $def) {
+        $v = is_array($cfg) ? (string)($cfg[$k] ?? $def) : $def;
+        $out[$k] = in_array($v, CHECKOUT_FIELD_RULES[$k], true) ? $v : $def;
+    }
+    return $out;
+}
+
+/** Sequência do pedido: 'free' (cliente navega pelas abas) ou 'sequence' (ao adicionar um item, vai para a próxima categoria). */
+function order_flow(array $settings, array $categories): array {
+    $mode = ($settings['order_flow_mode'] ?? 'free') === 'sequence' ? 'sequence' : 'free';
+    $valid = array_column($categories, 'slug');
+    $steps = [];
+    foreach (explode(',', (string)($settings['order_flow'] ?? '')) as $slug) {
+        $slug = trim($slug);
+        if ($slug !== '' && in_array($slug, $valid, true) && !in_array($slug, $steps, true)) $steps[] = $slug;
+    }
+    if (count($steps) < 2) $mode = 'free';
+    return ['mode' => $mode, 'steps' => $steps];
+}
+
 function store_routes(array $segments): never {
     $action = $segments[1] ?? '';
     rate_limit('store:' . tid() . ':' . client_ip(), (int)env_value('STORE_RATE_LIMIT', '90'));
@@ -64,7 +91,8 @@ function store_bootstrap_data(): array {
     }
     $areas = tenant_query('SELECT id,name,neighborhood,cep,delivery_fee,minimum_order,estimated_min,estimated_max FROM delivery_areas WHERE tenant_id=? AND active=1 ORDER BY name');
     foreach ($areas as &$a) { $a['delivery_fee'] = money($a['delivery_fee']); $a['minimum_order'] = money($a['minimum_order']); }
-    return ['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas, 'payments' => store_payment_options($settings)];
+    return ['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas, 'payments' => store_payment_options($settings),
+        'checkout_fields' => checkout_fields($settings), 'order_flow' => order_flow($settings, $categories)];
 }
 
 function store_normalize(string $value): string {
@@ -159,7 +187,13 @@ function store_checkout(array $data): never {
     $online = in_array($payment, MP_ONLINE_METHODS, true);
     $email = strtolower(safe_string($customer['email'] ?? '', 180));
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('E-mail inválido.', 422, ['field' => 'email']);
+    $fields = checkout_fields($settings);
+    if ($fields['email'] === 'hidden' && $payment !== 'mp_pix') $email = '';
     if ($payment === 'mp_pix' && $email === '') fail('Informe seu e-mail para receber o Pix do Mercado Pago.', 422, ['field' => 'email']);
+    if ($fields['email'] === 'required' && $email === '') fail('Informe seu e-mail para acompanhar o pedido.', 422, ['field' => 'email']);
+    $customerNotes = $fields['notes'] === 'hidden' ? '' : safe_string($data['notes'] ?? '', 500);
+    if ($fields['notes'] === 'required' && $customerNotes === '') fail('Preencha as observações do pedido.', 422, ['field' => 'notes']);
+    if ($fields['coupon_code'] === 'hidden') $data['coupon_code'] = '';
     $changeFor = $payment === 'cash' && isset($data['change_for']) && $data['change_for'] !== '' ? money(str_replace(',', '.', (string)$data['change_for'])) : null;
 
     $pdo = db();
@@ -179,6 +213,10 @@ function store_checkout(array $data): never {
             'reference' => safe_string($a['reference'] ?? '', 160), 'cep' => safe_string(preg_replace('/\D/', '', (string)($a['cep'] ?? '')), 8),
             'city' => safe_string($a['city'] ?? 'Belo Horizonte', 80), 'state' => safe_string($a['state'] ?? 'MG', 2),
         ];
+        foreach (['complement' => 'o complemento', 'reference' => 'o ponto de referência'] as $field => $label) {
+            if ($fields[$field] === 'hidden') $address[$field] = '';
+            elseif ($fields[$field] === 'required' && trim($address[$field]) === '') fail("Informe $label do endereço.", 422, ['field' => $field]);
+        }
         // Taxa oficial calculada no servidor (distância → área → a confirmar); valores do navegador são ignorados.
         $quote = delivery_quote($address, $phone, $subtotal, $settings);
         if (in_array($quote['method'], ['fora_do_raio', 'recusado'], true)) fail($quote['message'], 422, ['field' => 'neighborhood']);
@@ -210,7 +248,6 @@ function store_checkout(array $data): never {
     $notes[] = $fulfillment === 'pickup' ? 'RETIRADA NO LOCAL' : 'ENTREGA';
     if ($feePending) $notes[] = 'Taxa de entrega a confirmar (bairro não cadastrado)';
     if ($changeFor) $notes[] = 'Troco para R$ ' . number_format($changeFor, 2, ',', '.');
-    $customerNotes = safe_string($data['notes'] ?? '', 500);
     if ($customerNotes !== '') $notes[] = 'Obs.: ' . $customerNotes;
 
     $code = strtoupper(bin2hex(random_bytes(4)));

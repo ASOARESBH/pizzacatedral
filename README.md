@@ -112,8 +112,10 @@ Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `
 ```bash
 ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
 MAIL_FAKE=1 MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
-./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh
+./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh
 ```
+
+`tests/order_flow.sh` cobre a sequência do pedido e os campos ocultos/opcionais/obrigatórios.
 
 `tests/payments.sh` cobre o Mercado Pago com o servidor rodando em `MP_FAKE=1` (simulação, ignorada em produção): segredos protegidos, Pix + webhook assinado, cartão recusado/aprovado, limite de parcelas, troca para pagamento na entrega e baixa manual.
 
@@ -132,6 +134,13 @@ Contrato em [`docs/openapi.yaml`](docs/openapi.yaml). Todas as rotas respondem p
 ## Serviços externos gratuitos (entrega)
 
 Chamados só pelo servidor, com timeout curto e cache em `storage/cache/geo` (30–60 dias): ViaCEP, BrasilAPI e AwesomeAPI (CEP e coordenadas do CEP), Nominatim/OpenStreetMap (coordenadas do endereço com número; uso moderado, com cache) e OSRM público (distância pelas ruas; se falhar, linha reta × fator de estrada). Links curtos do Google Maps são seguidos pelo servidor apenas em domínios do Google. Nenhuma chave de API é necessária.
+
+## Sequência do pedido e formulário
+
+Em **Configurações da loja**:
+
+- **Sequência do pedido:** *Livre* (o cliente escolhe as abas) ou *Sequência* — marque as categorias e a ordem (ex.: Pizzas 1º, Bebidas 2º, Sobremesas 3º). Ao adicionar um item, a loja abre a próxima etapa sozinha; o cliente escolhe ou toca em *Não, obrigado*, e na última etapa o carrinho abre para finalizar.
+- **Formulário do pedido:** para e-mail, complemento, ponto de referência, observações e cupom, escolha *não mostrar*, *opcional* ou *obrigatório*. Nome, WhatsApp e endereço da entrega são sempre obrigatórios. O e-mail fica salvo no cliente (base para o acompanhamento por e-mail via Brevo) e é sempre pedido no Pix do Mercado Pago. As regras também são validadas no servidor.
 
 ## Mercado Pago
 

@@ -93,3 +93,9 @@ td select{padding:7px 8px;border:1px solid var(--line);border-radius:8px;backgro
 .icon-button.primary-ish:hover{color:#fff;filter:brightness(.95)}
 fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 legend{font-size:12px;font-weight:700;color:var(--navy);padding:0 4px}
+
+.flow-table{width:100%;border-collapse:collapse;margin:12px 0 6px}
+.flow-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#7b8394;padding:8px 6px;border-bottom:1px solid #e6e8ee}
+.flow-table td{padding:10px 6px;border-bottom:1px solid #f0f1f5;vertical-align:middle}
+.flow-table input[type=checkbox],.flow-table input[type=radio]{width:18px;height:18px}
+.flow-table select{max-width:90px}

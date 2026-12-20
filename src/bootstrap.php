@@ -46,6 +46,36 @@ function db(): PDO {
 }
 
 function now_utc(): string { return gmdate('Y-m-d H:i:s'); }
+
+/**
+ * Dia de operação da loja no fuso local (APP_TIMEZONE). As datas do banco ficam em UTC, então
+ * "hoje" precisa virar um intervalo UTC. O dia vira às 04h (BUSINESS_DAY_CUTOFF_HOUR) para que o
+ * turno da noite que passa da meia-noite (pedidos e entregas até ~01h) continue no mesmo dia.
+ * Retorna ['date' => 'Y-m-d' local, 'start' => UTC inclusivo, 'end' => UTC exclusivo].
+ */
+const BUSINESS_DAY_CUTOFF_HOUR = 4;
+function business_day(?int $ts = null): array {
+    $tz = new DateTimeZone(date_default_timezone_get());
+    $local = (new DateTimeImmutable('@' . ($ts ?? time())))->setTimezone($tz)->modify('-' . BUSINESS_DAY_CUTOFF_HOUR . ' hours');
+    $start = new DateTimeImmutable($local->format('Y-m-d') . sprintf(' %02d:00:00', BUSINESS_DAY_CUTOFF_HOUR), $tz);
+    $end = $start->modify('+1 day');
+    $utc = fn(DateTimeImmutable $d) => gmdate('Y-m-d H:i:s', $d->getTimestamp());
+    return ['date' => $local->format('Y-m-d'), 'start' => $utc($start), 'end' => $utc($end), 'cutoff_hour' => BUSINESS_DAY_CUTOFF_HOUR];
+}
+/** Dia de operação (Y-m-d local) de uma data gravada em UTC. */
+function business_date_of(string $utc): string {
+    $ts = strtotime($utc . ' UTC');
+    return $ts ? business_day($ts)['date'] : substr($utc, 0, 10);
+}
+/**
+ * Condição SQL dos pedidos que entram no faturamento: não cancelados, sem pagamento recusado/estornado
+ * e sem Pix/cartão online ainda não pago (cliente que abandonou o pagamento não é venda).
+ */
+function revenue_order_condition(string $alias = ''): string {
+    $a = $alias !== '' ? $alias . '.' : '';
+    return "{$a}status<>'cancelled' AND COALESCE({$a}payment_status,'') NOT IN ('failed','refunded')"
+        . " AND NOT (COALESCE({$a}payment_method,'') IN ('mp_pix','mp_card') AND COALESCE({$a}payment_status,'') IN ('pending',''))";
+}
 function request_id(): string { static $id = null; return $id ??= bin2hex(random_bytes(8)); }
 function json_response(mixed $data, int $status = 200): never {
     http_response_code($status);

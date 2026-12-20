@@ -105,6 +105,8 @@ td small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
 #mo-addr{margin-top:12px}
 .mo-add{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.3fr) 70px auto;gap:10px;align-items:end}
 #mo-items{margin-top:10px}
+.live-pill{display:inline-flex;align-items:center;padding:7px 11px;border-radius:999px;background:#dff6e9;color:#18734e;font-size:11px;font-weight:800}
+.live-pill.off{background:#f1f3f7;color:var(--muted)}
 #mo-items tr.broken td{color:var(--primary-dark)}
 .mo-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 @media(max-width:760px){.mo-add,.mo-grid{grid-template-columns:1fr}}

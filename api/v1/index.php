@@ -361,26 +361,42 @@ function delivery_check(): never {
 
 function dashboard(): never {
     require_permission('dashboard.view');
-    $pdo = db(); $t = tid(); $today = gmdate('Y-m-d');
+    $pdo = db(); $t = tid(); $day = business_day(); $from = $day['start']; $to = $day['end'];
     $one = function (string $sql, array $p = []) use ($pdo, $t) { $s = $pdo->prepare($sql); $s->execute([$t, ...$p]); return $s->fetchColumn(); };
+    $paid = revenue_order_condition();
     $stats = [];
     $stats['orders_now'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status NOT IN ('delivered','cancelled')");
     foreach (['preparing', 'ready', 'out_for_delivery'] as $st) $stats[$st] = (int)$one('SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status=?', [$st]);
-    $stats['delivered_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status='delivered' AND substr(created_at,1,10)=?", [$today]);
-    $stats['revenue_today'] = (float)$one("SELECT COALESCE(SUM(total),0) FROM orders WHERE tenant_id=? AND status<>'cancelled' AND substr(created_at,1,10)=?", [$today]);
-    $stats['average_ticket'] = $stats['delivered_today'] ? round($stats['revenue_today'] / $stats['delivered_today'], 2) : 0;
+    // Entregues no dia: pela hora da entrega (não pela hora do pedido), no fuso da loja.
+    $stats['delivered_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status='delivered' AND delivered_at>=? AND delivered_at<?", [$from, $to]);
+    // Faturamento do dia: pedidos feitos no dia de operação que contam como venda (ver revenue_order_condition).
+    $stats['orders_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<? AND $paid", [$from, $to]);
+    $stats['revenue_today'] = round((float)$one("SELECT COALESCE(SUM(total),0) FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<? AND $paid", [$from, $to]), 2);
+    $stats['cancelled_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<? AND status='cancelled'", [$from, $to]);
+    $stats['average_ticket'] = $stats['orders_today'] ? round($stats['revenue_today'] / $stats['orders_today'], 2) : 0;
     $prep = strtolower((string)env_value('DB_DRIVER', 'sqlite')) === 'sqlite' ? '(julianday(ready_at)-julianday(created_at))*1440' : 'TIMESTAMPDIFF(MINUTE,created_at,ready_at)';
-    $stats['avg_prep_min'] = (float)$one("SELECT COALESCE(AVG($prep),0) FROM orders WHERE tenant_id=? AND ready_at IS NOT NULL AND substr(created_at,1,10)=?", [$today]);
+    $stats['avg_prep_min'] = (float)$one("SELECT COALESCE(AVG($prep),0) FROM orders WHERE tenant_id=? AND ready_at IS NOT NULL AND ready_at>=? AND ready_at<?", [$from, $to]);
     $latest = tenant_rows('SELECT o.id,o.status,o.total,o.created_at,c.name customer_name FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 12');
-    ok(['stats' => $stats, 'latest_orders' => $latest]);
+    ok(['stats' => $stats, 'business_day' => $day, 'latest_orders' => $latest]);
 }
 
 function reports_route(): never {
     require_permission('reports.view');
     $type = safe_string($_GET['type'] ?? 'sales');
-    if ($type === 'products') $rows = tenant_rows("SELECT oi.name,SUM(oi.quantity) quantity,SUM(oi.line_total) revenue FROM order_items oi JOIN orders o ON o.id=oi.order_id AND o.tenant_id=oi.tenant_id WHERE oi.tenant_id=? AND o.status<>'cancelled' GROUP BY oi.name ORDER BY quantity DESC");
+    if ($type === 'products') $rows = tenant_rows("SELECT oi.name,SUM(oi.quantity) quantity,SUM(oi.line_total) revenue FROM order_items oi JOIN orders o ON o.id=oi.order_id AND o.tenant_id=oi.tenant_id WHERE oi.tenant_id=? AND " . revenue_order_condition('o') . " GROUP BY oi.name ORDER BY quantity DESC");
     elseif ($type === 'customers') $rows = tenant_rows('SELECT c.name,c.phone,COUNT(o.id) orders,COALESCE(SUM(o.total),0) revenue FROM customers c LEFT JOIN orders o ON o.customer_id=c.id AND o.tenant_id=c.tenant_id WHERE c.tenant_id=? GROUP BY c.id,c.name,c.phone ORDER BY revenue DESC');
-    else $rows = tenant_rows("SELECT substr(created_at,1,10) day,COUNT(*) orders,SUM(total) revenue,AVG(total) average_ticket FROM orders WHERE tenant_id=? AND status<>'cancelled' GROUP BY substr(created_at,1,10) ORDER BY day DESC LIMIT 90");
+    else {
+        // Vendas por dia de operação no fuso da loja (as datas do banco estão em UTC).
+        $since = gmdate('Y-m-d H:i:s', strtotime(business_day()['start'] . ' UTC') - 90 * 86400);
+        $byDay = [];
+        foreach (tenant_rows('SELECT created_at,total FROM orders WHERE tenant_id=? AND created_at>=? AND ' . revenue_order_condition(), [$since]) as $o) {
+            $d = business_date_of((string)$o['created_at']);
+            $byDay[$d] ??= ['day' => $d, 'orders' => 0, 'revenue' => 0.0];
+            $byDay[$d]['orders']++; $byDay[$d]['revenue'] += (float)$o['total'];
+        }
+        krsort($byDay);
+        $rows = array_map(fn($r) => ['day' => $r['day'], 'orders' => $r['orders'], 'revenue' => round($r['revenue'], 2), 'average_ticket' => round($r['revenue'] / $r['orders'], 2)], array_values($byDay));
+    }
     if (($_GET['format'] ?? '') === 'csv') {
         header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=relatorio-' . $type . '.csv');
         $out = fopen('php://output', 'w'); if ($rows) fputcsv($out, array_keys($rows[0])); foreach ($rows as $row) fputcsv($out, $row); exit;

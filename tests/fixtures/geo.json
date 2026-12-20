@@ -7,5 +7,8 @@
   "cep.awesomeapi.com.br/json/01001000": {"cep":"01001000","city":"São Paulo","state":"SP","lat":"-23.5505","lng":"-46.6333"},
   "nominatim.openstreetmap.org/search?street=100+Rua+Padre+Pedro+Pinto": [{"lat":"-19.8140","lon":"-43.9540"}],
   "nominatim.openstreetmap.org/search?q=Rua+Geraldo": [{"lat":"-19.8563","lon":"-43.9312","display_name":"Rua Geraldo Ferreira de Abreu, Jardim Guanabara, Belo Horizonte"}],
-  "router.project-osrm.org/route/v1/driving/-43.931200,-19.856300;-43.954000,-19.814000": {"code":"Ok","routes":[{"distance":5000,"duration":720}]}
+  "router.project-osrm.org/route/v1/driving/-43.931200,-19.856300;-43.954000,-19.814000": {"code":"Ok","routes":[{"distance":5000,"duration":720}]},
+  "nominatim.openstreetmap.org/search?street=2101+Rua+Perto": [{"lat":"-19.8600","lon":"-43.9312"}],
+  "nominatim.openstreetmap.org/search?street=2102+Rua+Media": [{"lat":"-19.8800","lon":"-43.9312"}],
+  "nominatim.openstreetmap.org/search?street=2103+Rua+Longe": [{"lat":"-19.9300","lon":"-43.9312"}]
 }

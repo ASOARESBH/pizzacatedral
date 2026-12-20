@@ -55,14 +55,18 @@ test "$(drv beto s2.json -d '{"phone":"31988880002"}' "${BASE}driver/start")" = 
 drv beto v3.json -d "{\"phone\":\"31988880002\",\"code\":\"$(last_mail code)\"}" "${BASE}driver/verify" > /dev/null
 test "$(json "$TMP/v3.json" "d['data']['driver']['name']")" = "Beto Motoboy"
 
-# --- distribuição manual: vincular não mostra; liberar mostra sem endereço; aceitar mostra endereço e começa o TMA ---
+# --- distribuição manual: vincular mostra como "aguardando liberação"; liberar permite aceitar sem endereço; aceitar mostra endereço e começa o TMA ---
 O1="$(order o1.json 1001)"
 adm dp.json "${BASE}admin/dispatch" > /dev/null
 test "$(json "$TMP/dp.json" "any(o['id']==$O1 for o in d['data']['orders'])")" = True
 test "$(json "$TMP/dp.json" "sum(1 for x in d['data']['drivers'] if x['online'])")" = 2
 test "$(adm as.json -d "{\"driver_id\":$ANA}" "${BASE}admin/dispatch/$O1/assign")" = 200 || { cat "$TMP/as.json"; fail assign; }
 drv ana l0.json "${BASE}driver/deliveries" > /dev/null
-test "$(json "$TMP/l0.json" "len(d['data']['deliveries'])")" = 0 || fail vinculado sem liberar nao aparece
+test "$(json "$TMP/l0.json" "len(d['data']['deliveries'])")" = 1 || fail vinculado aparece para o entregador
+test "$(json "$TMP/l0.json" "d['data']['deliveries'][0]['status']")" = assigned
+test "$(json "$TMP/l0.json" "d['data']['deliveries'][0]['address']")" = None || fail endereco escondido antes da liberacao
+L0="$(json "$TMP/l0.json" "d['data']['deliveries'][0]['id']")"
+test "$(drv ana x0.json -d '{}' "${BASE}driver/deliveries/$L0/accept")" != 200 || fail aceitar antes de liberar
 test "$(adm rl.json -d '{}' "${BASE}admin/dispatch/$O1/release")" = 200 || fail release
 drv ana l1.json "${BASE}driver/deliveries" > /dev/null
 test "$(json "$TMP/l1.json" "d['data']['deliveries'][0]['status']")" = released
@@ -81,6 +85,27 @@ test "$(drv ana lo.json -d '{}' "${BASE}driver/logout")" = 409 || fail sair com 
 test "$(drv ana dv.json -d '{}' "${BASE}driver/deliveries/$DEL/delivered")" = 200
 test "$(json "$TMP/dv.json" "d['data']['today']['count']")" = 1
 adm st.json "${BASE}orders/$O1" > /dev/null; test "$(json "$TMP/st.json" "d['data']['status']")" = delivered
+
+# --- rota sugerida: todas as vinculadas aparecem, da mais perto da loja para a mais longe ---
+adm org.json -X PUT -d '{"delivery_origin_lat":"-19.8563","delivery_origin_lng":"-43.9312"}' "${BASE}admin/settings" > /dev/null
+street_order() { curl -sS -o "$TMP/$1" -H 'Content-Type: application/json' -d "{\"customer\":{\"name\":\"Cliente $3\",\"phone\":\"3197000$2\"},\"fulfillment\":\"delivery\",\"address\":{\"street\":\"Rua $3\",\"number\":\"$2\",\"neighborhood\":\"Jardim Guanabara\"},\"payment_method\":\"cash\",\"items\":[{\"flavors\":[1],\"size\":\"g\"}]}" "${BASE}store/checkout"; json "$TMP/$1" "d['data']['id']"; }
+OL="$(street_order ol.json 2103 Longe)"; OPT="$(street_order opt.json 2101 Perto)"; OM="$(street_order om.json 2102 Media)"
+for O in $OL $OPT $OM; do test "$(adm x.json -d "{\"driver_id\":$ANA}" "${BASE}admin/dispatch/$O/assign")" = 200 || { cat "$TMP/x.json"; fail assign rota; }; done
+adm x.json -d '{}' "${BASE}admin/dispatch/$OL/release" > /dev/null; adm x.json -d '{}' "${BASE}admin/dispatch/$OPT/release" > /dev/null
+drv ana rt.json "${BASE}driver/deliveries" > /dev/null
+test "$(json "$TMP/rt.json" "[x['order_id'] for x in d['data']['deliveries']]")" = "[$OPT, $OM, $OL]" || { cat "$TMP/rt.json"; fail ordem mais perto para mais longe; }
+test "$(json "$TMP/rt.json" "[x['suggested'] for x in d['data']['deliveries']]")" = "[1, 2, 3]"
+test "$(json "$TMP/rt.json" "[x['status'] for x in d['data']['deliveries']]")" = "['released', 'assigned', 'released']"
+test "$(json "$TMP/rt.json" "d['data']['deliveries'][0]['distance_km'] < d['data']['deliveries'][2]['distance_km']")" = True
+test "$(json "$TMP/rt.json" "d['data']['origin']['source']")" = taxa_de_entrega
+test "$(json "$TMP/rt.json" "d['data']['route_url']")" = None || fail rota so com entregas aceitas
+# o entregador escolhe: aceita primeiro a mais longe, depois a mais perto; a rota completa segue a ordem sugerida
+DL="$(json "$TMP/rt.json" "d['data']['deliveries'][2]['id']")"; DP="$(json "$TMP/rt.json" "d['data']['deliveries'][0]['id']")"
+test "$(drv ana x.json -d '{}' "${BASE}driver/deliveries/$DL/accept")" = 200 || fail escolher a mais longe
+drv ana rt2.json -d '{}' "${BASE}driver/deliveries/$DP/accept" > /dev/null
+test "$(json "$TMP/rt2.json" "'origin=-19.8563' in d['data']['route_url'] and 'Rua%20Perto' in d['data']['route_url'].split('waypoints=')[1] and 'Rua%20Longe' in d['data']['route_url'].split('destination=')[1].split('&')[0]")" = True || { cat "$TMP/rt2.json"; fail link da rota completa; }
+drv ana x.json -d '{}' "${BASE}driver/deliveries/$DP/delivered" > /dev/null; drv ana x.json -d '{}' "${BASE}driver/deliveries/$DL/delivered" > /dev/null
+adm x.json -d '{}' "${BASE}admin/dispatch/$OM/unassign" > /dev/null
 
 # retirada no local não vai para entregador
 OP="$(order op.json 1009 pickup)"
@@ -119,7 +144,7 @@ test "$(json "$TMP/lb4.json" "d['error']['details']['reason']")" = shift_ended
 test "$(adm en.json -d '{}' "${BASE}admin/driver-panel/$CARLOS/enable")" = 200
 adm p2.json "${BASE}admin/driver-panel" > /dev/null
 test "$(json "$TMP/p2.json" "[x['active'] for x in d['data']['drivers'] if x['id']==$CARLOS][0]")" = True
-test "$(json "$TMP/p2.json" "[x['today']['count'] for x in d['data']['drivers'] if x['id']==$ANA][0]")" = 1
+test "$(json "$TMP/p2.json" "[x['today']['count'] for x in d['data']['drivers'] if x['id']==$ANA][0]")" = 3
 test "$(adm di.json -d '{}' "${BASE}admin/driver-panel/$CARLOS/disable")" = 200
 adm cfg3.json -X PUT -d '{"driver_shift_enabled":"0","driver_dispatch_mode":"manual","driver_auto_release":"0"}' "${BASE}admin/driver-panel/config" > /dev/null
 echo "drivers ok"

@@ -13,7 +13,7 @@ declare(strict_types=1);
  *   POST driver/deliveries/{id}/accept|delivered   aceitar (mostra o endereço e começa o TMA) e finalizar
  *   POST driver/logout                             sair = offline (sempre exige novo código para voltar)
  *
- * Entregas: assigned (vinculada) → released (liberada pela expedição, visível no app) → accepted (em rota, TMA correndo)
+ * Entregas: assigned (vinculada: aparece no app como "aguardando liberação") → released (liberada pela expedição, pode aceitar) → accepted (em rota, TMA correndo)
  *           → delivered. cancelled = removida do entregador. TMA = aceite → entrega.
  * Distribuição: manual (a expedição escolhe) ou fila automática (rodízio pela ordem de cadastro entre os online,
  * dando preferência a quem está livre). O turno segue o horário configurado em Entregadores.
@@ -328,20 +328,82 @@ function driver_state_payload(?array $driver): array {
     if (!$driver) return $base;
     $s = db()->prepare("SELECT de.*, o.status order_status, o.total, o.delivery_fee, o.payment_method, o.payment_status, o.delivery_address, o.notes order_notes, c.name customer_name, c.phone customer_phone
         FROM deliveries de JOIN orders o ON o.id=de.order_id AND o.tenant_id=de.tenant_id LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id
-        WHERE de.tenant_id=? AND de.driver_id=? AND de.status IN ('released','accepted') ORDER BY de.status='accepted' DESC, de.released_at, de.id");
+        WHERE de.tenant_id=? AND de.driver_id=? AND de.status IN ('assigned','released','accepted') ORDER BY de.id");
     $s->execute([tid(), $driver['id']]);
-    $deliveries = array_map('driver_delivery_view', $s->fetchAll());
+    $origin = driver_store_origin();
+    $deliveries = array_map(fn($r) => driver_delivery_view($r, $origin), $s->fetchAll());
+    // Rota sugerida: da entrega mais perto da loja para a mais longe (sem distância conhecida vai para o fim).
+    usort($deliveries, fn($a, $b) => [$a['distance_km'] === null, $a['distance_km'] ?? 0, $a['order_id']] <=> [$b['distance_km'] === null, $b['distance_km'] ?? 0, $b['order_id']]);
+    foreach ($deliveries as $i => &$dv) $dv['suggested'] = $i + 1;
+    unset($dv);
+    $route = driver_route_link($origin, array_values(array_filter($deliveries, fn($d) => $d['status'] === 'accepted')));
     $sum = db()->prepare("SELECT accepted_at, delivered_at, driver_fee FROM deliveries WHERE tenant_id=? AND driver_id=? AND status='delivered' AND delivered_at>=?");
     $sum->execute([tid(), $driver['id'], local_day_start_utc()]);
     $done = $sum->fetchAll();
     $tmas = array_values(array_filter(array_map(fn($r) => utc_to_ts($r['accepted_at']) && utc_to_ts($r['delivered_at']) ? utc_to_ts($r['delivered_at']) - utc_to_ts($r['accepted_at']) : null, $done), fn($v) => $v !== null));
     return array_merge($base, ['driver' => ['id' => (int)$driver['id'], 'name' => $driver['name'], 'online' => true, 'online_at' => $driver['online_at'] ? gmdate(DATE_ATOM, utc_to_ts($driver['online_at'])) : null],
-        'deliveries' => $deliveries,
+        'deliveries' => $deliveries, 'origin' => $origin ? ['label' => $origin['label'], 'source' => $origin['source']] : null, 'route_url' => $route,
         'today' => ['count' => count($done), 'fees' => money(array_sum(array_map(fn($r) => (float)$r['driver_fee'], $done))), 'avg_tma_sec' => $tmas ? (int)round(array_sum($tmas) / count($tmas)) : null]]);
 }
 
-function driver_delivery_view(array $r): array {
+/**
+ * Ponto de saída das entregas = endereço principal da loja.
+ * 1º o ponto de saída da Taxa de entrega (coordenadas da sede); senão o endereço das Configurações da loja,
+ * localizado uma vez e guardado (refaz só se o endereço mudar).
+ */
+function driver_store_origin(): ?array {
+    static $cache = null;
+    if ($cache !== null) return $cache ?: null;
+    $address = trim((string)tenant_setting('address', ''));
+    $lat = tenant_setting('delivery_origin_lat'); $lng = tenant_setting('delivery_origin_lng');
+    if (valid_coords($lat, $lng)) return $cache = ['lat' => (float)$lat, 'lng' => (float)$lng, 'label' => trim((string)tenant_setting('delivery_origin_label', '')) ?: ($address ?: 'Loja'), 'source' => 'taxa_de_entrega'];
+    if ($address === '') { $cache = []; return null; }
+    $saved = json_decode((string)tenant_setting('driver_origin_cache', ''), true) ?: [];
+    if (($saved['address'] ?? '') === $address && valid_coords($saved['lat'] ?? null, $saved['lng'] ?? null)) return $cache = ['lat' => (float)$saved['lat'], 'lng' => (float)$saved['lng'], 'label' => $address, 'source' => 'endereco_da_loja'];
+    $city = trim((string)tenant_setting('city', ''));
+    // Se não achou, espera 1 hora antes de tentar de novo (o app consulta a cada 15 s).
+    if (($saved['address'] ?? '') === $address && ($saved['failed_at'] ?? 0) > time() - 3600) { $cache = []; return null; }
+    $geo = geocode_text($address . ($city !== '' && stripos($address, explode(' - ', $city)[0]) === false ? ', ' . $city : ''));
+    if (!$geo) { settings_put('driver_origin_cache', json_encode(['address' => $address, 'failed_at' => time()])); $cache = []; return null; }
+    settings_put('driver_origin_cache', json_encode(['address' => $address, 'lat' => $geo['lat'], 'lng' => $geo['lng']]));
+    return $cache = ['lat' => $geo['lat'], 'lng' => $geo['lng'], 'label' => $address, 'source' => 'endereco_da_loja'];
+}
+
+/** Coordenadas guardadas no pedido (calculadas no checkout ou na hora de vincular). */
+function delivery_coords(array $a): ?array {
+    $e = $a['entrega'] ?? [];
+    return valid_coords($e['lat'] ?? null, $e['lng'] ?? null) ? ['lat' => (float)$e['lat'], 'lng' => (float)$e['lng']] : null;
+}
+
+/** Localiza o endereço do pedido uma vez (ao vincular) e grava no pedido, para a rota sugerida não depender de serviço externo. */
+function dispatch_ensure_coords(int $orderId): void {
+    try {
+        $s = db()->prepare('SELECT delivery_address FROM orders WHERE id=? AND tenant_id=?'); $s->execute([$orderId, tid()]);
+        $a = json_decode((string)$s->fetchColumn(), true) ?: [];
+        if (delivery_coords($a) || empty($a['street'])) return;
+        $a['city'] = $a['city'] ?? (explode(' - ', (string)tenant_setting('city', 'Belo Horizonte - MG'))[0] ?: 'Belo Horizonte');
+        $geo = geocode_address($a);
+        if (!$geo) return;
+        $a['entrega'] = array_merge($a['entrega'] ?? [], ['lat' => $geo['lat'], 'lng' => $geo['lng'], 'precisao' => $geo['precision']]);
+        db()->prepare('UPDATE orders SET delivery_address=? WHERE id=? AND tenant_id=?')->execute([json_encode($a, JSON_UNESCAPED_UNICODE), $orderId, tid()]);
+    } catch (Throwable $e) { log_debug('dispatch', 'Falha ao localizar endereço', ['order_id' => $orderId, 'error' => $e->getMessage()]); }
+}
+
+/** Link do Google Maps com todas as entregas aceitas, na ordem sugerida, saindo da loja. */
+function driver_route_link(?array $origin, array $accepted): ?string {
+    $stops = array_values(array_filter(array_map(fn($d) => $d['address']['full'] ?? null, $accepted)));
+    if (!$stops) return null;
+    $q = ['api' => '1', 'travelmode' => 'driving', 'destination' => array_pop($stops)];
+    if ($origin) $q['origin'] = $origin['lat'] . ',' . $origin['lng'];
+    if ($stops) $q['waypoints'] = implode('|', $stops);
+    return 'https://www.google.com/maps/dir/?' . http_build_query($q, '', '&', PHP_QUERY_RFC3986);
+}
+
+function driver_delivery_view(array $r, ?array $origin = null): array {
     $a = json_decode((string)$r['delivery_address'], true) ?: [];
+    $coords = delivery_coords($a);
+    // Distância da loja: km da rota calculada no checkout (mesma origem); senão linha reta × 1,3.
+    $dist = isset($a['entrega']['km']) && is_numeric($a['entrega']['km']) ? (float)$a['entrega']['km'] : ($origin && $coords ? round(haversine_km($origin['lat'], $origin['lng'], $coords['lat'], $coords['lng']) * 1.3, 1) : null);
     $accepted = $r['status'] === 'accepted';
     $collect = null;
     if ($r['payment_status'] !== 'paid' && isset(DRIVER_PAY_ON_DELIVERY[$r['payment_method']])) {
@@ -349,7 +411,7 @@ function driver_delivery_view(array $r): array {
     }
     $view = ['id' => (int)$r['id'], 'order_id' => (int)$r['order_id'], 'status' => $r['status'], 'customer_name' => (string)($r['customer_name'] ?: 'Cliente'),
         'driver_fee' => money($r['driver_fee'] ?? $r['delivery_fee']), 'collect' => $collect, 'paid_online' => $r['payment_status'] === 'paid',
-        'km' => isset($a['entrega']['km']) ? (float)$a['entrega']['km'] : null,
+        'km' => $dist, 'distance_km' => $dist, 'neighborhood' => (string)($a['neighborhood'] ?? ''),
         'released_at' => $r['released_at'] ? gmdate(DATE_ATOM, utc_to_ts($r['released_at'])) : null, 'accepted_at' => $r['accepted_at'] ? gmdate(DATE_ATOM, utc_to_ts($r['accepted_at'])) : null, 'address' => null];
     if ($accepted) {
         // Endereço, telefone e rotas só depois de aceitar.
@@ -428,6 +490,7 @@ function dispatch_assign(array $order, array $driver, string $mode): array {
         $deliveryId = (int)db()->lastInsertId();
     }
     audit('assign', 'delivery', $deliveryId, [], ['order_id' => (int)$order['id'], 'driver_id' => (int)$driver['id'], 'mode' => $mode], $mode === 'auto' ? 'dispatch_auto' : 'panel');
+    dispatch_ensure_coords((int)$order['id']);
     if (driver_config()['driver_auto_release'] === '1' && $order['status'] === 'ready') dispatch_release($deliveryId);
     return ['delivery_id' => $deliveryId];
 }

@@ -94,16 +94,19 @@
     $('[data-today-fees]').textContent = money(data.today.fees);
     $('[data-today-tma]').textContent = data.today.avg_tma_sec != null ? fmtDur(data.today.avg_tma_sec) : '—';
     const list = $('#list');
-    const fresh = data.deliveries.filter(d => !known.has(d.id));
-    if (!firstLoad && fresh.some(d => d.status === 'released')) { alertNew(); toast('Nova entrega liberada para você!'); }
+    const fresh = data.deliveries.filter(d => d.status === 'released' && !known.has(d.id));
+    if (!firstLoad && fresh.length) { alertNew(); toast('Nova entrega liberada para você!'); }
     if (!data.deliveries.length) {
-      list.innerHTML = `<div class="empty"><i class="fa-solid fa-motorcycle"></i><h3>Você está online</h3><p class="muted">Aguarde: quando a expedição liberar uma entrega para você, ela aparece aqui com um aviso.</p></div>`;
+      list.innerHTML = `<div class="empty"><i class="fa-solid fa-motorcycle"></i><h3>Você está online</h3><p class="muted">Aguarde: as entregas vinculadas a você aparecem aqui, organizadas da mais perto para a mais longe.</p></div>`;
     } else {
-      list.innerHTML = data.deliveries.map(d => card(d, !firstLoad && !known.has(d.id))).join('');
+      const o = data.origin;
+      const intro = `<div class="route-intro"><div><i class="fa-solid fa-route"></i> <b>Rota sugerida:</b> da entrega mais perto para a mais longe.</div>${o ? `<small>Saída: ${esc(o.label)}</small>` : '<small>Endereço da loja não localizado: entregas na ordem em que chegaram.</small>'}${data.deliveries.length > 1 ? '<small>Você pode escolher qualquer entrega liberada; a ordem é só uma sugestão.</small>' : ''}</div>`;
+      const routeBtn = data.route_url ? `<a class="btn gmaps big route-all" href="${esc(data.route_url)}" target="_blank" rel="noopener"><i class="fa-solid fa-map-location-dot"></i> Abrir rota completa no Google Maps</a>` : '';
+      list.innerHTML = intro + routeBtn + data.deliveries.map(d => card(d, !firstLoad && !known.has(d.id) && d.status === 'released')).join('');
       $$('[data-accept]', list).forEach(b => b.addEventListener('click', () => act(b, `driver/deliveries/${b.dataset.accept}/accept`, 'Entrega aceita. Boa viagem!')));
       $$('[data-done]', list).forEach(b => b.addEventListener('click', () => { if (confirm('Confirmar que a entrega foi feita?')) act(b, `driver/deliveries/${b.dataset.done}/delivered`, 'Entrega finalizada!'); }));
     }
-    known = new Set(data.deliveries.map(d => d.id)); firstLoad = false; tick();
+    known = new Set(data.deliveries.filter(d => d.status !== 'assigned').map(d => d.id)); firstLoad = false; tick();
   }
   async function act(btn, route, msg) { await busy(btn, async () => { try { render(await api(route, {})); toast(msg); } catch (err) { toast(err.message, 'error'); refresh(); } }); }
 
@@ -111,9 +114,15 @@
     const pay = d.collect
       ? `<div class="collect"><b>Receber do cliente: ${money(d.collect.amount)}</b><br>${esc(d.collect.method)}${d.collect.change_for ? ` · levar troco para ${money(d.collect.change_for)}` : ''}</div>`
       : `<div class="paid"><i class="fa-solid fa-circle-check"></i> Pago online. Não cobrar do cliente.</div>`;
-    const head = `<div class="card-head"><span class="order-no">Pedido #${d.order_id}</span><span class="tag ${d.status === 'accepted' ? 'go' : 'wait'}">${d.status === 'accepted' ? 'Em rota' : 'Liberada'}</span></div>
+    const tag = { accepted: ['go', 'Em rota'], released: ['wait', 'Liberada'], assigned: ['hold', 'Aguardando liberação'] }[d.status] || ['wait', d.status];
+    const km = d.distance_km != null ? `${String(d.distance_km).replace('.', ',')} km da loja` : 'distância não calculada';
+    const head = `<div class="card-head"><span class="suggest" title="Ordem sugerida"><b>${d.suggested}º</b> sugerido</span><span class="tag ${tag[0]}">${tag[1]}</span></div>
+      <div class="order-line"><span class="order-no">Pedido #${d.order_id}</span><span class="dist"><i class="fa-solid fa-location-dot"></i> ${esc(d.neighborhood || 'Bairro não informado')} · ${km}</span></div>
       <div class="customer">${esc(d.customer_name)}</div>
-      <div class="rows"><div class="row"><span>Taxa a receber</span><b class="fee">${money(d.driver_fee)}</b></div>${d.km ? `<div class="row"><span>Distância aproximada</span><b>${String(d.km).replace('.', ',')} km</b></div>` : ''}</div>${pay}`;
+      <div class="rows"><div class="row"><span>Taxa a receber</span><b class="fee">${money(d.driver_fee)}</b></div></div>${pay}`;
+    if (d.status === 'assigned') {
+      return `<article class="card held">${head}<div class="locked" style="margin-top:12px;margin-bottom:0"><i class="fa-solid fa-hourglass-half"></i> Vinculada a você. Aguardando a expedição liberar para poder aceitar.</div></article>`;
+    }
     if (d.status !== 'accepted') {
       return `<article class="card ${isNew ? 'new' : ''}">${head}<div class="locked" style="margin-top:12px"><i class="fa-solid fa-lock"></i> O endereço aparece depois que você aceitar. O tempo de entrega (TMA) começa a contar no aceite.</div>
         <button class="btn green big" data-accept="${d.id}"><i class="fa-solid fa-check"></i> Aceitar entrega</button></article>`;

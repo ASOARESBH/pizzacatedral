@@ -72,6 +72,7 @@
     catch (e) { data = FALLBACK; S.apiOk = false; console.warn('[loja] usando cardápio de contingência:', e.message); }
     S.settings = data.settings || {}; S.categories = data.categories || []; S.products = data.products || []; S.areas = data.delivery_areas || [];
     S.fields = data.checkout_fields || {}; S.flow = data.order_flow || { mode: 'free', steps: [] };
+    S.hours = data.hours || { enabled: false, open_now: true, can_order: true };
     S.payments = data.payments || { online: { pix: false, card: false }, delivery: { cash: true, card: true, pix: true } };
     renderPayOptions(); applyFields();
     S.cart = S.cart.filter(l => l.flavors.every(id => sizeOf(product(id), l.size)));
@@ -92,10 +93,15 @@
     const ig = (st.instagram || '').replace(/^@/, '');
     $('#igLink').classList.toggle('hidden', !ig); $('#igLink').href = `https://instagram.com/${ig}`; $('#igText').textContent = '@' + ig;
     $('#hoursLine').classList.toggle('hidden', !st.opening_hours);
+    const h = S.hours || {};
+    $('#hoursLine small').textContent = !h.enabled ? 'Horário de funcionamento' : h.open_now ? `Aberto agora${h.closes_at ? ' · fecha às ' + h.closes_at : ''}` : `Fechado agora${h.next_open ? ' · abre ' + h.next_open : ''}`;
     $('#gLink').classList.toggle('hidden', !st.google_business_url); if (st.google_business_url) $('#gLink').href = st.google_business_url;
     $('#pickupOpt').classList.toggle('hidden', !flag('pickup_enabled'));
     const open = flag('store_open');
-    $('#closedBar').classList.toggle('hidden', open); $('#closedBar').textContent = st.closed_message || 'Estamos fechados no momento.';
+    // Fora do horário: avisa no topo. Com "aceitar pedidos fora do horário" o cliente pode pedir; sem, a loja recusa ao finalizar.
+    const outside = open && h.enabled && !h.open_now;
+    $('#closedBar').classList.toggle('hidden', open && !outside);
+    $('#closedBar').textContent = !open ? (st.closed_message || 'Estamos fechados no momento.') : !outside ? '' : h.can_order ? `Estamos fora do horário de atendimento, mas você já pode fazer seu pedido.${h.next_open ? ' Retornaremos ' + h.next_open + '.' : ''}` : h.message;
     $('#sendBtn').disabled = !open; if (!open) $('#sendBtn').textContent = 'Loja fechada no momento';
     if (st.logo_url) $$('[data-logo]').forEach(img => { img.src = st.logo_url; });
     $('#deskGo').disabled = !open || !S.cart.length;

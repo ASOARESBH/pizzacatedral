@@ -131,3 +131,44 @@ legend{font-size:12px;font-weight:700;color:var(--navy);padding:0 4px}
 /* Horário de funcionamento (Configurações da loja) */
 .hours-box{margin-top:14px;border-top:1px solid #f0f1f5;padding-top:12px}
 .hours-table input[type=time]{min-height:38px;padding:6px 10px;border:1px solid #d9dde6;border-radius:10px;font:inherit;max-width:140px}
+/* Financeiro e relatórios */
+.fin-controls{display:grid;gap:12px}
+.fin-controls .mode-switch,.fin-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.fin-date{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fin-date input{padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.fin-date .button{padding:8px 14px}
+.fin-tabs{border-top:1px solid var(--line);padding-top:12px}
+.fin-metrics{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.fin-table th.num,.fin-table td.num{text-align:right;white-space:nowrap}
+.fin-table tfoot th,.fin-table tfoot td{border-top:2px solid var(--line);font-weight:800}
+.fin-table tr.off td{color:var(--muted);text-decoration:line-through}
+.fin-table tr.off td:first-child{text-decoration:none}
+.fin-dre{width:100%;border-collapse:collapse}.fin-dre td{padding:9px 4px;border-bottom:1px solid var(--line)}.fin-dre tr.tot td{font-weight:800;color:var(--navy)}
+.neg{color:var(--primary-dark)}.pos{color:var(--green)}
+.rec-input{width:110px;text-align:right}.rec-note{width:150px}
+.rec-input,.rec-note{padding:7px 9px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.small-btn{padding:6px 10px;font-size:12px}
+.fin-fee{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}.fin-fee label{display:grid;gap:6px;font-weight:700;font-size:13px}.fin-fee input{width:120px}.fin-fee p{flex-basis:100%;margin:0}
+.fin-cols{align-items:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:900px){.fin-cols{grid-template-columns:1fr}}
+.print-only{display:none}
+@media print{
+  body.print-finance #page-content{display:block!important}
+  body.print-finance .main-content{margin:0;padding:0;width:100%}
+  body.print-finance .no-print,body.print-finance .modal,body.print-finance .toast,body.print-finance .rec-input,body.print-finance .rec-note{display:none!important}
+  body.print-finance .print-only{display:inline}
+  body.print-finance p.print-only{display:block;margin:0 0 10px;font-size:12px}
+  body.print-finance .panel,body.print-finance .metric-card{box-shadow:none;break-inside:avoid;border:1px solid #ddd}
+  body.print-finance .app-layout{display:block}
+  body.print-finance .fin-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  body.print-finance .fin-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.print-finance table{min-width:0!important;width:100%}
+  body.print-finance .page-intro{margin-bottom:10px}
+  body.print-finance .page-intro h3{font-size:18px;margin:0 0 4px}
+  body.print-finance .metric-card strong{font-size:18px}
+  body.print-finance .table-wrap{overflow:visible}
+  body.print-finance table{font-size:11px}
+  @page{margin:12mm}
+}
+.fin-controls .text-button,.fin-table .text-button{color:var(--primary);font-size:13px;font-weight:800;cursor:pointer}
+.fin-table td:first-child{white-space:nowrap}

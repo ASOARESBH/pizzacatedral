@@ -54,6 +54,10 @@ assert abs(tk - round(r1/n1, 2)) < 0.005, ("ticket = faturamento / pedidos", tk,
 assert canc >= 1
 PY
 
+# Pedidos recentes trazem origem e pagamento (antes a coluna Pagamento ficava "—" e tudo parecia Online)
+test "$(json "$TMP/d1.json" "[o for o in d['data']['latest_orders'] if o['id']==$Q][0]['payment_status']")" = paid
+test "$(json "$TMP/d1.json" "[o for o in d['data']['latest_orders'] if o['id']==$Q][0]['source']")" = manual
+
 # Relatório de vendas por dia usa o mesmo dia de operação e a mesma regra
 adm "${BASE}reports&type=sales" > "$TMP/r.json"
 DAY="$(json "$TMP/d1.json" "d['data']['business_day']['date']")"

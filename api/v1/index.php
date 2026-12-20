@@ -368,7 +368,7 @@ function dashboard(): never {
     $stats['orders_now'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status NOT IN ('delivered','cancelled')");
     foreach (['preparing', 'ready', 'out_for_delivery'] as $st) $stats[$st] = (int)$one('SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status=?', [$st]);
     // Entregues no dia: pela hora da entrega (não pela hora do pedido), no fuso da loja.
-    $stats['delivered_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status='delivered' AND delivered_at>=? AND delivered_at<?", [$from, $to]);
+    $stats['delivered_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status='delivered' AND COALESCE(delivered_at,updated_at)>=? AND COALESCE(delivered_at,updated_at)<?", [$from, $to]);
     // Faturamento do dia: pedidos feitos no dia de operação que contam como venda (ver revenue_order_condition).
     $stats['orders_today'] = (int)$one("SELECT COUNT(*) FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<? AND $paid", [$from, $to]);
     $stats['revenue_today'] = round((float)$one("SELECT COALESCE(SUM(total),0) FROM orders WHERE tenant_id=? AND created_at>=? AND created_at<? AND $paid", [$from, $to]), 2);
@@ -376,7 +376,7 @@ function dashboard(): never {
     $stats['average_ticket'] = $stats['orders_today'] ? round($stats['revenue_today'] / $stats['orders_today'], 2) : 0;
     $prep = strtolower((string)env_value('DB_DRIVER', 'sqlite')) === 'sqlite' ? '(julianday(ready_at)-julianday(created_at))*1440' : 'TIMESTAMPDIFF(MINUTE,created_at,ready_at)';
     $stats['avg_prep_min'] = (float)$one("SELECT COALESCE(AVG($prep),0) FROM orders WHERE tenant_id=? AND ready_at IS NOT NULL AND ready_at>=? AND ready_at<?", [$from, $to]);
-    $latest = tenant_rows('SELECT o.id,o.status,o.total,o.created_at,c.name customer_name FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 12');
+    $latest = tenant_rows('SELECT o.*,c.name customer_name,c.phone customer_phone FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 12');
     ok(['stats' => $stats, 'business_day' => $day, 'latest_orders' => $latest]);
 }
 

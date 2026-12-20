@@ -18,7 +18,84 @@ const STORE_PUBLIC_SETTINGS = [
     'promo_title', 'promo_subtitle', 'promo_note', 'store_open', 'closed_message', 'opening_hours',
     'pickup_enabled', 'delivery_unlisted', 'order_minimum', 'currency', 'logo_url', 'theme_color',
     'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug', 'google_business_url', 'delivery_mode',
+    'business_hours_enabled', 'business_hours', 'accept_outside_hours',
 ];
+
+const STORE_WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const STORE_WEEKDAYS_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+/** Grade semanal (0 = domingo): ['open' => bool, 'start' => 'HH:MM', 'end' => 'HH:MM']. Fechamento <= abertura = passa da meia-noite. */
+function store_hours_schedule(array $settings): array {
+    $cfg = json_decode((string)($settings['business_hours'] ?? ''), true);
+    $time = fn($v, $d) => is_string($v) && preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $v) ? str_pad($v, 5, '0', STR_PAD_LEFT) : $d;
+    $out = [];
+    for ($d = 0; $d < 7; $d++) {
+        $row = is_array($cfg) && is_array($cfg[$d] ?? null) ? $cfg[$d] : [];
+        $out[$d] = ['open' => is_array($cfg) ? !empty($row['open']) : true, 'start' => $time($row['start'] ?? null, '18:00'), 'end' => $time($row['end'] ?? null, '23:30')];
+    }
+    return $out;
+}
+
+function store_hour_label(string $hhmm): string {
+    [$h, $m] = explode(':', $hhmm);
+    return $h . 'h' . ($m === '00' ? '' : $m);
+}
+
+/** Texto do horário para o cliente, agrupando dias seguidos (Seg → Dom) com o mesmo horário. Ex.: "Ter a Dom, 18h às 00h". */
+function store_hours_summary(array $schedule): string {
+    $groups = [];
+    foreach ([1, 2, 3, 4, 5, 6, 0] as $d) {
+        $r = $schedule[$d];
+        if (!$r['open']) continue;
+        $key = $r['start'] . '-' . $r['end'];
+        $last = count($groups) - 1;
+        if ($last >= 0 && $groups[$last]['key'] === $key && $groups[$last]['to'] === ($d === 0 ? 6 : $d - 1)) $groups[$last]['to'] = $d;
+        else $groups[] = ['key' => $key, 'from' => $d, 'to' => $d, 'start' => $r['start'], 'end' => $r['end']];
+    }
+    if (!$groups) return 'Sem dias de atendimento';
+    return implode(' · ', array_map(function ($g) {
+        $days = STORE_WEEKDAYS_SHORT[$g['from']];
+        if ($g['to'] !== $g['from']) $days .= (($g['to'] - $g['from'] + 7) % 7 === 1 ? ' e ' : ' a ') . STORE_WEEKDAYS_SHORT[$g['to']];
+        return $days . ', ' . store_hour_label($g['start']) . ' às ' . store_hour_label($g['end']);
+    }, $groups));
+}
+
+/**
+ * Situação do horário de funcionamento agora.
+ * enabled = controle por dias ligado; open_now = dentro do horário; can_order = o cliente pode finalizar
+ * (dentro do horário, ou fora dele com "aceitar pedidos fora do horário" marcado).
+ */
+function store_hours_status(array $settings, ?int $ts = null): array {
+    $schedule = store_hours_schedule($settings);
+    $enabled = store_flag($settings, 'business_hours_enabled', false);
+    $acceptOutside = store_flag($settings, 'accept_outside_hours', false);
+    $summary = store_hours_summary($schedule);
+    $base = ['enabled' => $enabled, 'accept_outside' => $acceptOutside, 'summary' => $summary, 'schedule' => $schedule];
+    if (!$enabled) return $base + ['open_now' => true, 'can_order' => true, 'closes_at' => null, 'next_open' => null, 'message' => ''];
+
+    $now = (new DateTimeImmutable('@' . ($ts ?? time())))->setTimezone(new DateTimeZone(date_default_timezone_get()));
+    $window = function (DateTimeImmutable $day, array $r): array {
+        [$sh, $sm] = array_map('intval', explode(':', $r['start'])); [$eh, $em] = array_map('intval', explode(':', $r['end']));
+        $start = $day->setTime($sh, $sm); $end = $day->setTime($eh, $em);
+        if ($end <= $start) $end = $end->modify('+1 day'); // horário que passa da meia-noite (ex.: 18h às 00h)
+        return [$start, $end];
+    };
+    foreach ([-1, 0] as $offset) {
+        $day = $now->setTime(0, 0)->modify("$offset day"); $r = $schedule[(int)$day->format('w')];
+        if (!$r['open']) continue;
+        [$start, $end] = $window($day, $r);
+        if ($now >= $start && $now < $end) return $base + ['open_now' => true, 'can_order' => true, 'closes_at' => $end->format('H:i'), 'next_open' => null, 'message' => ''];
+    }
+    $next = null;
+    for ($offset = 0; $offset <= 7 && !$next; $offset++) {
+        $day = $now->setTime(0, 0)->modify("+$offset day"); $r = $schedule[(int)$day->format('w')];
+        if (!$r['open']) continue;
+        [$start] = $window($day, $r);
+        if ($start > $now) $next = ($offset === 0 ? 'hoje' : ($offset === 1 ? 'amanhã' : ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][(int)$day->format('w')])) . ' às ' . store_hour_label($start->format('H:i'));
+    }
+    $message = 'Estamos fora do horário de atendimento.' . ($next ? " Retornaremos $next." : '') . " Horário da loja: $summary.";
+    return $base + ['open_now' => false, 'can_order' => $acceptOutside, 'closes_at' => null, 'next_open' => $next, 'message' => $message];
+}
 
 /** Campos opcionais do formulário de pedido: hidden (não aparece), optional ou required. Nome, WhatsApp e endereço são sempre obrigatórios. */
 const CHECKOUT_FIELDS = ['email' => 'optional', 'complement' => 'optional', 'reference' => 'optional', 'notes' => 'optional', 'coupon_code' => 'optional'];
@@ -80,6 +157,9 @@ function store_bootstrap_data(): array {
     $settings = store_settings();
     $public = [];
     foreach (STORE_PUBLIC_SETTINGS as $key) if (array_key_exists($key, $settings)) $public[$key] = $settings[$key];
+    $hours = store_hours_status($settings);
+    unset($hours['schedule']);
+    if ($hours['enabled']) $public['opening_hours'] = $hours['summary']; // com a grade ligada, a loja mostra o horário dos dias configurados
 
     $categories = tenant_query('SELECT id,name,slug,display_order FROM categories WHERE tenant_id=? AND active=1 ORDER BY display_order,name');
     $products = tenant_query('SELECT p.id,p.category_id,p.name,p.slug,p.description,p.image_url,p.featured,p.display_order,c.slug category_slug FROM products p LEFT JOIN categories c ON c.id=p.category_id AND c.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.active=1 AND p.available=1 AND (c.id IS NULL OR c.active=1) ORDER BY c.display_order,p.display_order,p.name');
@@ -94,7 +174,7 @@ function store_bootstrap_data(): array {
     $areas = tenant_query('SELECT id,name,neighborhood,cep,delivery_fee,minimum_order,estimated_min,estimated_max FROM delivery_areas WHERE tenant_id=? AND active=1 ORDER BY name');
     foreach ($areas as &$a) { $a['delivery_fee'] = money($a['delivery_fee']); $a['minimum_order'] = money($a['minimum_order']); }
     return ['settings' => $public, 'categories' => $categories, 'products' => $catalog, 'delivery_areas' => $areas, 'payments' => store_payment_options($settings),
-        'checkout_fields' => checkout_fields($settings), 'order_flow' => order_flow($settings, $categories)];
+        'checkout_fields' => checkout_fields($settings), 'order_flow' => order_flow($settings, $categories), 'hours' => $hours];
 }
 
 function store_normalize(string $value): string {
@@ -213,6 +293,7 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
     $editMeta = $edit ? (json_decode((string)$edit['delivery_address'], true) ?: []) : [];
     $manualSource = $edit ? $edit['source'] === 'manual' : $manual; // origem do pedido (a edição não muda Online/Manual)
     if (!$manual && !store_flag($settings, 'store_open', true)) fail($settings['closed_message'] ?? 'A loja está fechada no momento.', 423);
+    if (!$manual && !($hours = store_hours_status($settings))['can_order']) fail($hours['message'], 423, ['outside_hours' => true, 'next_open' => $hours['next_open']]);
 
     $fulfillment = ($data['fulfillment'] ?? 'delivery') === 'pickup' ? 'pickup' : 'delivery';
     $customer = (array)($data['customer'] ?? []);
@@ -537,7 +618,7 @@ function admin_bulk_price(): never {
 
 function admin_settings(): never {
     require_permission('admin.manage');
-    if (method() === 'GET') ok(array_diff_key(store_settings(), array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])));
+    if (method() === 'GET') { $all = store_settings(); ok(array_diff_key($all, array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])) + ['hours_status' => store_hours_status($all)]); }
     if (method() !== 'PUT' && method() !== 'POST') fail('Método não suportado.', 405);
     $d = array_diff_key(request_json(), array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])); // segredos só pelas telas de integração
     $pdo = db(); $before = store_settings();
@@ -546,7 +627,7 @@ function admin_settings(): never {
     $ins = $pdo->prepare('INSERT INTO settings(tenant_id,setting_key,setting_value,is_public,updated_at) VALUES(?,?,?,?,?)');
     $changed = [];
     foreach ($d as $key => $value) {
-        if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{1,59}$/', $key) || is_array($value)) continue;
+        if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{1,59}$/', $key) || is_array($value) || $key === 'hours_status') continue;
         $value = safe_string((string)$value, 1000);
         $sel->execute([tid(), $key]);
         if ($sel->fetchColumn()) $upd->execute([$value, now_utc(), tid(), $key]);

@@ -112,10 +112,12 @@ Loja em `http://127.0.0.1:8080/`, painel da loja em `/painel/` e plataforma em `
 ```bash
 ADMIN_PASSWORD=admin123 PLATFORM_ADMIN_PASSWORD=plataforma123 php database/install.php   # banco de teste
 MAIL_FAKE=1 MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080 -t . &
-./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh && ./tests/manual_order.sh && ./tests/order_edit.sh
+./tests/smoke.sh && ./tests/store.sh && ./tests/delivery.sh && ./tests/payments.sh && ./tests/order_flow.sh && ./tests/tenancy.sh && ./tests/security.sh && ./tests/webhook.sh && ./tests/drivers.sh && ./tests/manual_order.sh && ./tests/order_edit.sh && ./tests/store_hours.sh
 ```
 
 `tests/order_flow.sh` cobre a sequência do pedido e os campos ocultos/opcionais/obrigatórios.
+
+`tests/store_hours.sh` cobre o horário de funcionamento por dia da semana: texto na loja, recusa ao finalizar fora do horário com o aviso de quando a loja retorna, a opção "aceitar pedidos fora do horário", horário que passa da meia-noite e o pedido manual liberado.
 
 `tests/payments.sh` cobre o Mercado Pago com o servidor rodando em `MP_FAKE=1` (simulação, ignorada em produção): segredos protegidos, Pix + webhook assinado, cartão recusado/aprovado, limite de parcelas, troca para pagamento na entrega e baixa manual.
 

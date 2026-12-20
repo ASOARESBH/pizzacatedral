@@ -196,3 +196,4 @@ require_once __DIR__ . '/delivery.php';
 require_once __DIR__ . '/mercadopago.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/drivers.php';
+require_once __DIR__ . '/finance.php';

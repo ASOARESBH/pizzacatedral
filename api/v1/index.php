@@ -85,6 +85,7 @@ try {
         case 'delivery': delivery_check(); break;
         case 'dashboard': dashboard(); break;
         case 'reports': reports_route(); break;
+        case 'finance': finance_routes($segments); break;
         case 'admin':
             $action = $segments[1] ?? '';
             $sid = isset($segments[2]) && ctype_digit($segments[2]) ? (int)$segments[2] : null;

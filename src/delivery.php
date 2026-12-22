@@ -75,8 +75,8 @@ function cep_lookup(string $cep): ?array {
     }
     if (!$out) return null;
     // Coordenadas do centro do CEP (quando o serviço informa)
-    if ($a && is_numeric($a['lat'] ?? null) && is_numeric($a['lng'] ?? null)) { $out['lat'] = (float)$a['lat']; $out['lng'] = (float)$a['lng']; }
-    elseif ($b && is_numeric($b['location']['coordinates']['latitude'] ?? null)) { $out['lat'] = (float)$b['location']['coordinates']['latitude']; $out['lng'] = (float)$b['location']['coordinates']['longitude']; }
+    if ($a && is_numeric($a['lat'] ?? null) && is_numeric($a['lng'] ?? null)) { $out['lat'] = (float)$a['lat']; $out['lng'] = (float)$a['lng']; $out['coord_source'] = 'awesomeapi'; }
+    elseif ($b && is_numeric($b['location']['coordinates']['latitude'] ?? null)) { $out['lat'] = (float)$b['location']['coordinates']['latitude']; $out['lng'] = (float)$b['location']['coordinates']['longitude']; $out['coord_source'] = 'brasilapi'; }
     return $out;
 }
 
@@ -84,24 +84,52 @@ function cep_lookup(string $cep): ?array {
 
 function valid_coords($lat, $lng): bool { return is_numeric($lat) && is_numeric($lng) && abs((float)$lat) <= 90 && abs((float)$lng) <= 180 && !((float)$lat == 0.0 && (float)$lng == 0.0); }
 
-/** Coordenadas do endereço do cliente: endereço completo (mais preciso) → centro do CEP. */
+/** Distância máxima (km) entre o ponto achado e o centro do bairro informado. Acima disso o ponto é descartado. */
+const GEO_MAX_KM_FROM_NEIGHBORHOOD = 3.0;
+
+/**
+ * Coordenadas do endereço do cliente, da mais precisa para a menos precisa:
+ * endereço com número → rua → centro do CEP → centro do bairro.
+ * Cada ponto é conferido com o centro do bairro: alguns serviços de CEP devolvem o centro da cidade
+ * (ex.: Praça Sete em BH) quando não conhecem o CEP, e uma rua com o mesmo nome pode existir em outro bairro.
+ */
 function geocode_address(array $a): ?array {
     $street = trim((string)($a['street'] ?? '')); $number = trim((string)($a['number'] ?? ''));
     $city = trim((string)($a['city'] ?? '')); $state = trim((string)($a['state'] ?? ''));
+    $hoodName = trim((string)($a['neighborhood'] ?? ''));
     $cepInfo = !empty($a['cep']) ? cep_lookup((string)$a['cep']) : null;
-    if ($cepInfo) { $city = $city ?: $cepInfo['city']; $state = $state ?: $cepInfo['state']; $street = $street ?: $cepInfo['street']; }
+    if ($cepInfo) { $city = $city ?: $cepInfo['city']; $state = $state ?: $cepInfo['state']; $street = $street ?: $cepInfo['street']; $hoodName = $hoodName ?: (string)$cepInfo['neighborhood']; }
+    $osm = function (array $params): ?array {
+        $n = geo_get_json('https://nominatim.openstreetmap.org/search?' . http_build_query($params + ['country' => 'Brasil', 'format' => 'jsonv2', 'limit' => 1, 'countrycodes' => 'br']), 60);
+        return $n && valid_coords($n[0]['lat'] ?? null, $n[0]['lon'] ?? null) ? ['lat' => (float)$n[0]['lat'], 'lng' => (float)$n[0]['lon']] : null;
+    };
+    $hood = null; $hoodDone = false;
+    $getHood = function () use (&$hood, &$hoodDone, $osm, $hoodName, $city, $state): ?array {
+        if (!$hoodDone) { $hoodDone = true; $hood = $hoodName !== '' && $city !== '' ? $osm(['q' => "$hoodName, $city, $state, Brasil"]) : null; }
+        return $hood;
+    };
+    $plausible = function (array $p) use ($getHood): bool {
+        $h = $getHood();
+        return !$h || haversine_km($p['lat'], $p['lng'], $h['lat'], $h['lng']) <= GEO_MAX_KM_FROM_NEIGHBORHOOD;
+    };
+    $candidates = [];
     if ($street !== '' && $city !== '') {
-        $q = http_build_query(['street' => trim("$number $street"), 'city' => $city, 'state' => $state, 'country' => 'Brasil', 'format' => 'jsonv2', 'limit' => 1, 'countrycodes' => 'br']);
-        $n = geo_get_json("https://nominatim.openstreetmap.org/search?$q", 60);
-        if ($n && valid_coords($n[0]['lat'] ?? null, $n[0]['lon'] ?? null)) return ['lat' => (float)$n[0]['lat'], 'lng' => (float)$n[0]['lon'], 'precision' => 'endereco', 'source' => 'openstreetmap'];
+        if ($number !== '') $candidates[] = fn() => ($p = $osm(['street' => "$number $street", 'city' => $city, 'state' => $state])) ? $p + ['precision' => 'endereco', 'source' => 'openstreetmap'] : null;
+        $candidates[] = fn() => ($p = $osm(['street' => $street, 'city' => $city, 'state' => $state])) ? $p + ['precision' => 'rua', 'source' => 'openstreetmap'] : null;
     }
-    if ($cepInfo && valid_coords($cepInfo['lat'] ?? null, $cepInfo['lng'] ?? null)) return ['lat' => $cepInfo['lat'], 'lng' => $cepInfo['lng'], 'precision' => 'cep', 'source' => $cepInfo['source']];
-    if ($street !== '' && $city !== '' && !empty($a['neighborhood'])) {
-        $q = http_build_query(['q' => "{$a['neighborhood']}, $city, $state, Brasil", 'format' => 'jsonv2', 'limit' => 1, 'countrycodes' => 'br']);
-        $n = geo_get_json("https://nominatim.openstreetmap.org/search?$q", 60);
-        if ($n && valid_coords($n[0]['lat'] ?? null, $n[0]['lon'] ?? null)) return ['lat' => (float)$n[0]['lat'], 'lng' => (float)$n[0]['lon'], 'precision' => 'bairro', 'source' => 'openstreetmap'];
+    if ($cepInfo && valid_coords($cepInfo['lat'] ?? null, $cepInfo['lng'] ?? null)) {
+        $candidates[] = fn() => ['lat' => (float)$cepInfo['lat'], 'lng' => (float)$cepInfo['lng'], 'precision' => 'cep', 'source' => $cepInfo['coord_source'] ?? $cepInfo['source']];
     }
-    return null;
+    $fallback = null;
+    foreach ($candidates as $c) {
+        $p = $c();
+        if (!$p) continue;
+        if ($plausible($p)) return $p;
+        $fallback ??= $p;
+        log_debug('geo', 'Ponto descartado: longe do bairro informado', ['precision' => $p['precision'], 'source' => $p['source'], 'bairro' => $hoodName]);
+    }
+    if ($h = $getHood()) return $h + ['precision' => 'bairro', 'source' => 'openstreetmap'];
+    return $fallback;
 }
 
 /**
@@ -253,7 +281,7 @@ function delivery_quote(array $address, string $phone, float $subtotal, ?array $
 function store_cep_route(string $cep): never {
     $info = cep_lookup($cep);
     if (!$info) fail('CEP não encontrado.', 404);
-    unset($info['lat'], $info['lng']);
+    unset($info['lat'], $info['lng'], $info['coord_source']);
     ok($info);
 }
 

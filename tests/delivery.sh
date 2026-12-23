@@ -63,6 +63,11 @@ test "$(j "$TMP/f1.json" "'%.2f'%d['data']['fee']")" = 7.00
 curl -fsS -H 'Content-Type: application/json' -d '{"address":{"street":"Rua Sem Mapa","number":"1","neighborhood":"Lugar Nenhum"},"subtotal":50}' "${BASE}store/delivery-quote" > "$TMP/f2.json"
 test "$(j "$TMP/f2.json" "d['data']['pending']")" = True
 
+# CEP com coordenada errada (serviço devolve o centro da cidade): descarta e usa o centro do bairro informado
+curl -fsS -H 'Content-Type: application/json' -d '{"address":{"cep":"31748036","street":"Rua Capitã Flaviana de Oliveira","number":"393","neighborhood":"Jaqueline","city":"Belo Horizonte","state":"MG"},"subtotal":50}' "${BASE}store/delivery-quote" > "$TMP/cj.json"
+test "$(j "$TMP/cj.json" "d['data']['precision']")" = bairro || { cat "$TMP/cj.json"; echo "FALHOU: CEP com centro da cidade"; exit 1; }
+test "$(j "$TMP/cj.json" "d['data']['km'] < 8")" = True
+
 # Simulador do painel
 adm -d '{"address":{"cep":"31610400","number":"100"},"phone":"31955550000"}' "${BASE}admin/delivery/simulate" > "$TMP/s.json"
 test "$(j "$TMP/s.json" "d['data']['address']['street']")" = 'Rua Padre Pedro Pinto'

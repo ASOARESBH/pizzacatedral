@@ -10,5 +10,8 @@
   "router.project-osrm.org/route/v1/driving/-43.931200,-19.856300;-43.954000,-19.814000": {"code":"Ok","routes":[{"distance":5000,"duration":720}]},
   "nominatim.openstreetmap.org/search?street=2101+Rua+Perto": [{"lat":"-19.8600","lon":"-43.9312"}],
   "nominatim.openstreetmap.org/search?street=2102+Rua+Media": [{"lat":"-19.8800","lon":"-43.9312"}],
-  "nominatim.openstreetmap.org/search?street=2103+Rua+Longe": [{"lat":"-19.9300","lon":"-43.9312"}]
+  "nominatim.openstreetmap.org/search?street=2103+Rua+Longe": [{"lat":"-19.9300","lon":"-43.9312"}],
+  "viacep.com.br/ws/31748036": {"cep":"31748-036","logradouro":"Rua Capitã Flaviana de Oliveira","bairro":"Jaqueline","localidade":"Belo Horizonte","uf":"MG"},
+  "brasilapi.com.br/api/cep/v2/31748036": {"cep":"31748036","city":"Belo Horizonte","state":"MG","neighborhood":"Jaqueline","street":"Rua Capitã Flaviana de Oliveira","location":{"type":"Point","coordinates":{"latitude":"-19.92083","longitude":"-43.93778"}}},
+  "nominatim.openstreetmap.org/search?q=Jaqueline": [{"lat":"-19.8033","lon":"-43.9424"}]
 }

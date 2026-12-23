@@ -29,6 +29,8 @@ function geo_cache_dir(): string {
 function geo_get_json(string $url, int $cacheDays = 30, int $timeout = 5): ?array {
     $fixtures = (string)env_value('GEO_FIXTURES', '');
     if ($fixtures !== '' && env_value('APP_ENV', 'development') !== 'production') {
+        // Mesma regra do Nominatim real: busca livre (q) junto com campos estruturados dá erro 400.
+        if (str_contains($url, 'nominatim.openstreetmap.org') && preg_match('/[?&]q=/', $url) && preg_match('/[?&](street|city|state|country|postalcode)=/', $url)) return null;
         $map = json_decode((string)@file_get_contents(APP_ROOT . '/' . $fixtures), true) ?: [];
         foreach ($map as $needle => $response) if (str_contains($url, $needle)) return $response;
         return null;
@@ -117,7 +119,9 @@ function geocode_address(array $a): ?array {
     $cepInfo = !empty($a['cep']) ? cep_lookup((string)$a['cep']) : null;
     if ($cepInfo) { $city = $city ?: $cepInfo['city']; $state = $state ?: $cepInfo['state']; $street = $street ?: $cepInfo['street']; $hoodName = $hoodName ?: (string)$cepInfo['neighborhood']; }
     $osm = function (array $params): ?array {
-        $n = geo_get_json('https://nominatim.openstreetmap.org/search?' . http_build_query($params + ['country' => 'Brasil', 'format' => 'jsonv2', 'limit' => 1, 'countrycodes' => 'br']), 60);
+        // Busca livre (q) não aceita campos estruturados como country: o Nominatim responde 400.
+        $extra = isset($params['q']) ? [] : ['country' => 'Brasil'];
+        $n = geo_get_json('https://nominatim.openstreetmap.org/search?' . http_build_query($params + $extra + ['format' => 'jsonv2', 'limit' => 1, 'countrycodes' => 'br']), 60);
         return $n && valid_coords($n[0]['lat'] ?? null, $n[0]['lon'] ?? null) ? ['lat' => (float)$n[0]['lat'], 'lng' => (float)$n[0]['lon']] : null;
     };
     $hood = null; $hoodDone = false;

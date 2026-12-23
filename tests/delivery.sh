@@ -68,6 +68,9 @@ curl -fsS -H 'Content-Type: application/json' -d '{"address":{"cep":"31748036","
 test "$(j "$TMP/cj.json" "d['data']['precision']")" = bairro || { cat "$TMP/cj.json"; echo "FALHOU: CEP com centro da cidade"; exit 1; }
 test "$(j "$TMP/cj.json" "d['data']['km'] < 8")" = True
 
+# Sem bairro para conferir, a coordenada da BrasilAPI não é usada (taxa "a confirmar" em vez de errada)
+curl -fsS -H 'Content-Type: application/json' -d '{"address":{"cep":"31748999","street":"Rua Sem Bairro No Mapa","number":"5","neighborhood":"Bairro Fantasma","city":"Belo Horizonte","state":"MG"},"subtotal":50}' "${BASE}store/delivery-quote" > "$TMP/cf.json"
+test "$(j "$TMP/cf.json" "d['data']['method']")" != distancia || { cat "$TMP/cf.json"; echo "FALHOU: BrasilAPI sem bairro"; exit 1; }
 # Simulador do painel
 adm -d '{"address":{"cep":"31610400","number":"100"},"phone":"31955550000"}' "${BASE}admin/delivery/simulate" > "$TMP/s.json"
 test "$(j "$TMP/s.json" "d['data']['address']['street']")" = 'Rua Padre Pedro Pinto'

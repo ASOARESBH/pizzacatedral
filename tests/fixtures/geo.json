@@ -13,5 +13,7 @@
   "nominatim.openstreetmap.org/search?street=2103+Rua+Longe": [{"lat":"-19.9300","lon":"-43.9312"}],
   "viacep.com.br/ws/31748036": {"cep":"31748-036","logradouro":"Rua Capitã Flaviana de Oliveira","bairro":"Jaqueline","localidade":"Belo Horizonte","uf":"MG"},
   "brasilapi.com.br/api/cep/v2/31748036": {"cep":"31748036","city":"Belo Horizonte","state":"MG","neighborhood":"Jaqueline","street":"Rua Capitã Flaviana de Oliveira","location":{"type":"Point","coordinates":{"latitude":"-19.92083","longitude":"-43.93778"}}},
-  "nominatim.openstreetmap.org/search?q=Jaqueline": [{"lat":"-19.8033","lon":"-43.9424"}]
+  "nominatim.openstreetmap.org/search?q=Jaqueline": [{"lat":"-19.8033","lon":"-43.9424"}],
+  "viacep.com.br/ws/31748999": {"cep":"31748-999","logradouro":"Rua Sem Bairro No Mapa","bairro":"Bairro Fantasma","localidade":"Belo Horizonte","uf":"MG"},
+  "brasilapi.com.br/api/cep/v2/31748999": {"cep":"31748999","city":"Belo Horizonte","state":"MG","neighborhood":"Bairro Fantasma","street":"Rua Sem Bairro No Mapa","location":{"type":"Point","coordinates":{"latitude":"-19.92083","longitude":"-43.93778"}}}
 }

@@ -38,6 +38,7 @@ function geo_get_json(string $url, int $cacheDays = 30, int $timeout = 5): ?arra
         $cached = json_decode((string)file_get_contents($file), true);
         if (is_array($cached)) return $cached ?: null;
     }
+    if (str_contains($url, 'nominatim.openstreetmap.org')) geo_nominatim_wait();
     $body = null; $status = 0;
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
@@ -54,6 +55,22 @@ function geo_get_json(string $url, int $cacheDays = 30, int $timeout = 5): ?arra
     if ($status === 404 || $status === 400) @file_put_contents($file, '[]'); // CEP inexistente: não repetir a consulta
     log_debug('geo', 'Falha em serviço externo', ['url' => preg_replace('/\?.*/', '?…', $url), 'status' => $status]);
     return null;
+}
+
+/**
+ * O OpenStreetMap (Nominatim) aceita no máximo 1 consulta por segundo e recusa (429) o excesso.
+ * Um cálculo de taxa pode fazer várias consultas seguidas (endereço, rua, bairro), então espaçamos
+ * as chamadas entre todos os acessos do servidor com um arquivo de trava.
+ */
+function geo_nominatim_wait(): void {
+    $fh = @fopen(geo_cache_dir() . '/nominatim.lock', 'c+');
+    if (!$fh) { usleep(1100000); return; }
+    flock($fh, LOCK_EX);
+    $last = (float)stream_get_contents($fh);
+    $wait = $last + 1.1 - microtime(true);
+    if ($wait > 0) usleep((int)min(1500000, $wait * 1000000));
+    ftruncate($fh, 0); rewind($fh); fwrite($fh, (string)microtime(true)); fflush($fh);
+    flock($fh, LOCK_UN); fclose($fh);
 }
 
 /* ---------- CEP ---------- */
@@ -105,12 +122,14 @@ function geocode_address(array $a): ?array {
     };
     $hood = null; $hoodDone = false;
     $getHood = function () use (&$hood, &$hoodDone, $osm, $hoodName, $city, $state): ?array {
-        if (!$hoodDone) { $hoodDone = true; $hood = $hoodName !== '' && $city !== '' ? $osm(['q' => "$hoodName, $city, $state, Brasil"]) : null; }
+        if (!$hoodDone) { $hoodDone = true; $hood = $hoodName !== '' && $city !== '' ? $osm(['q' => implode(', ', array_filter([$hoodName, $city, $state, 'Brasil']))]) : null; }
         return $hood;
     };
     $plausible = function (array $p) use ($getHood): bool {
         $h = $getHood();
-        return !$h || haversine_km($p['lat'], $p['lng'], $h['lat'], $h['lng']) <= GEO_MAX_KM_FROM_NEIGHBORHOOD;
+        // BrasilAPI costuma devolver o centro da cidade quando não conhece o CEP: só vale se o bairro confirmar.
+        if (!$h) return $p['source'] !== 'brasilapi';
+        return haversine_km($p['lat'], $p['lng'], $h['lat'], $h['lng']) <= GEO_MAX_KM_FROM_NEIGHBORHOOD;
     };
     $candidates = [];
     if ($street !== '' && $city !== '') {
@@ -129,7 +148,8 @@ function geocode_address(array $a): ?array {
         log_debug('geo', 'Ponto descartado: longe do bairro informado', ['precision' => $p['precision'], 'source' => $p['source'], 'bairro' => $hoodName]);
     }
     if ($h = $getHood()) return $h + ['precision' => 'bairro', 'source' => 'openstreetmap'];
-    return $fallback;
+    // Sem bairro para conferir: não usa ponto da BrasilAPI (a taxa cai para área/"a confirmar" em vez de sair errada).
+    return $fallback && $fallback['source'] !== 'brasilapi' ? $fallback : null;
 }
 
 /**

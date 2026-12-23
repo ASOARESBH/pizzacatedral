@@ -68,7 +68,7 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/brands.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/solid.min.css">
 <link rel="stylesheet" href="assets/vendor/fontawesome/css/regular.min.css">
-<link rel="stylesheet" href="css/store.css?v=9">
+<link rel="stylesheet" href="css/store.css?v=10">
 <script type="application/ld+json"><?= json_encode(['@context' => 'https://schema.org', '@type' => 'Restaurant', 'name' => $name, 'servesCuisine' => 'Pizza', 'url' => $url, 'image' => $abs($logo), 'telephone' => $st['phone_display'] ?? null, 'address' => $st['address'] ?? null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if (!$offline): ?><script>window.__STORE__ = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script><?php endif; ?>
 </head>
@@ -225,6 +225,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=10"></script>
+<script src="js/store.js?v=11"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ const STORE_PUBLIC_SETTINGS = [
     'store_name', 'tagline', 'whatsapp', 'phone_display', 'address', 'city', 'instagram', 'ifood_url',
     'promo_title', 'promo_subtitle', 'promo_note', 'store_open', 'closed_message', 'opening_hours',
     'pickup_enabled', 'delivery_unlisted', 'order_minimum', 'currency', 'logo_url', 'theme_color',
-    'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug', 'google_business_url', 'delivery_mode',
+    'combo_label', 'combo_price', 'combo_size_slug', 'combo_product_slug', 'google_business_url', 'delivery_mode', 'pizza_slices',
     'business_hours_enabled', 'business_hours', 'accept_outside_hours',
 ];
 

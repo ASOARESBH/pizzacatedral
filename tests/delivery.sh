@@ -76,5 +76,10 @@ adm -d '{"address":{"cep":"31610400","number":"100"},"phone":"31955550000"}' "${
 test "$(j "$TMP/s.json" "d['data']['address']['street']")" = 'Rua Padre Pedro Pinto'
 test "$(j "$TMP/s.json" "d['data']['quote']['method']")" = distancia
 
+# Taxa sempre redonda para cima: 10 km × 1,37 = 13,70 → 14,00
+adm -X PUT -d '{"delivery_round_trip":"1","delivery_km_price":"1,37","delivery_levels":"[]","delivery_min_fee":"0","delivery_free_above":""}' "${BASE}admin/settings" > /dev/null
+curl -fsS -H 'Content-Type: application/json' -d "{\"address\":$ADDR,\"phone\":\"\",\"subtotal\":50}" "${BASE}store/delivery-quote" > "$TMP/rd.json"
+test "$(j "$TMP/rd.json" "'%.2f'%d['data']['fee']")" = 14.00 || { cat "$TMP/rd.json"; echo "FALHOU: taxa redonda"; exit 1; }
+
 adm -X PUT -d '{"delivery_mode":"area"}' "${BASE}admin/settings" > /dev/null
 echo "Delivery tests passed: CEP, localização da loja, km ida/volta, níveis, mínimo, raio máximo, checkout e fallbacks."

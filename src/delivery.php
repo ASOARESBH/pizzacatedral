@@ -275,7 +275,7 @@ function delivery_quote(array $address, string $phone, float $subtotal, ?array $
             $roundTrip = filter_var($settings['delivery_round_trip'] ?? '1', FILTER_VALIDATE_BOOLEAN);
             $kmTotal = round($route['km'] * ($roundTrip ? 2 : 1), 2);
             $p = delivery_price_per_km($settings, delivery_level_count($settings, $phone));
-            $fee = money($kmTotal * $p['price']);
+            $fee = (float)ceil(money($kmTotal * $p['price'])); // taxa sempre redonda, para cima (9,38 → 10,00)
             $min = money(str_replace(',', '.', (string)($settings['delivery_min_fee'] ?? '0')));
             if ($fee < $min) $fee = $min;
             $freeAbove = money(str_replace(',', '.', (string)($settings['delivery_free_above'] ?? '0')));

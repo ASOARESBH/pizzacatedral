@@ -336,10 +336,9 @@
   function quoteText(q) {
     if (q.method === 'distancia') {
       if (q.free_delivery) return ['ok', 'Entrega grátis para este pedido 🎉'];
-      const km = n => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-      return ['ok', `Distância ${km(q.km)} km${q.round_trip ? ` · ida e volta ${km(q.km_total)} km` : ''} · ${brl(q.price_per_km)}/km${q.level ? ` (${q.level})` : ''} = <b>${brl(q.fee)}</b>${q.minutes ? ` · ~${q.minutes} min de trajeto` : ''}`];
+      return ['ok', `Taxa de entrega: <b>${brl(q.fee)}</b>`];
     }
-    if (q.method === 'area') return ['ok', `Entrega em ${esc(q.area.name)}: <b>${q.fee ? brl(q.fee) : 'grátis'}</b> · ${q.area.estimated_min}–${q.area.estimated_max} min${Number(q.area.minimum_order) ? ' · mínimo ' + brl(q.area.minimum_order) : ''}`];
+    if (q.method === 'area') return ['ok', `Taxa de entrega: <b>${q.fee ? brl(q.fee) : 'grátis'}</b>${Number(q.area.minimum_order) ? ' · pedido mínimo ' + brl(q.area.minimum_order) : ''}`];
     if (q.method === 'fora_do_raio' || q.method === 'recusado') return ['bad', esc(q.message)];
     return ['warn', esc(q.message || 'A taxa de entrega será confirmada pela loja.')];
   }
@@ -356,7 +355,7 @@
       feeTxt = typed ? 'calculando…' : 'informe o CEP'; if (!typed) $('#feeMsg').textContent = '';
     } else if (delivering()) {
       const area = currentArea(); const typed = $('#checkout').neighborhood.value.trim();
-      if (area) { fee = Number(area.delivery_fee); feeTxt = fee ? brl(fee) : 'Grátis'; $('#feeMsg').textContent = `Entrega em ${area.name}: ${feeTxt} · ${area.estimated_min}–${area.estimated_max} min${Number(area.minimum_order) ? ' · mínimo ' + brl(area.minimum_order) : ''}`; }
+      if (area) { fee = Number(area.delivery_fee); feeTxt = fee ? brl(fee) : 'Grátis'; $('#feeMsg').textContent = `Taxa de entrega: ${feeTxt}${Number(area.minimum_order) ? ' · pedido mínimo ' + brl(area.minimum_order) : ''}`; }
       else if (typed) { feeTxt = 'a confirmar'; $('#feeMsg').textContent = S.settings.delivery_unlisted === 'reject' ? 'Ainda não entregamos nesse bairro. Você pode retirar no local.' : 'A taxa de entrega do seu bairro será confirmada pela loja no WhatsApp.'; }
       else { feeTxt = 'informe o bairro'; $('#feeMsg').textContent = ''; }
     } else { feeTxt = 'Retirada'; }

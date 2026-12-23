@@ -225,6 +225,6 @@ $theme = preg_match('/^#[0-9a-fA-F]{6}$/', $st['theme_color'] ?? '') ? $st['them
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="js/store.js?v=11"></script>
+<script src="js/store.js?v=12"></script>
 </body>
 </html>

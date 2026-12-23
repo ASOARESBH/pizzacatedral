@@ -62,7 +62,6 @@
   const isPizza = p => p && (p.category_slug === 'pizzas' || (!p.category_slug && p.sizes.length > 1));
   // Fatias por tamanho (Configurações → "Fatias por tamanho", ex.: p:4, m:6, g:8, gg:12)
   const slicesOf = slug => { const m = {}; String(S.settings.pizza_slices ?? 'p:4, m:6, g:8, gg:12').split(',').forEach(x => { const [k, v] = x.split(':').map(t => t.trim()); if (k && Number(v) > 0) m[k.toLowerCase()] = Math.min(24, Math.round(Number(v))); }); return m[slug] || 0; };
-  const sliceSvg = n => { let l = ''; for (let i = 0; i < n; i++) { const a = 2 * Math.PI * i / n - Math.PI / 2; l += `<line x1="16" y1="16" x2="${(16 + 13 * Math.cos(a)).toFixed(2)}" y2="${(16 + 13 * Math.sin(a)).toFixed(2)}"/>`; } return `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" class="crust"/><circle cx="16" cy="16" r="12.2" class="top"/>${l}</svg>`; };
   const splitSize = name => { const m = String(name).match(/^(.*?)\s*[·(-]?\s*(\d+\s*cm)\)?$/i); return m ? [m[1], m[2]] : [name, '']; };
 
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2000); }
@@ -126,7 +125,7 @@
       const prices = pizzas.map(p => sizeOf(p, slug)?.price).filter(Boolean).map(Number);
       const min = Math.min(...prices), same = prices.every(p => p === min);
       const [n, cm] = splitSize(pizzas.map(p => sizeOf(p, slug)).find(Boolean).name);
-      return `<button type="button" class="size" data-size="${esc(slug)}" aria-pressed="${slug === S.size}">${i === slugs.length - 1 && slugs.length > 2 ? '<span class="best">MELHOR CUSTO-BENEFÍCIO</span>' : ''}<span class="n">${esc(n)}</span><span class="cm">${esc(cm)}</span>${slicesOf(slug) ? `<span class="slices" title="${slicesOf(slug)} fatias">${sliceSvg(slicesOf(slug))}<b>${slicesOf(slug)} fatias</b></span>` : ''}<span class="p">${same ? '' : 'a partir de '}${brl(min)}</span></button>`;
+      return `<button type="button" class="size" data-size="${esc(slug)}" aria-pressed="${slug === S.size}">${i === slugs.length - 1 && slugs.length > 2 ? '<span class="best">MELHOR CUSTO-BENEFÍCIO</span>' : ''}<span class="n">${esc(n)}</span><span class="cm">${esc(cm)}</span>${slicesOf(slug) ? `<span class="slices">${slicesOf(slug)} fatias</span>` : ''}<span class="p">${same ? '' : 'a partir de '}${brl(min)}</span></button>`;
     }).join('');
   }
   function setMode(mode) {

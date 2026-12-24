@@ -50,6 +50,7 @@ try {
     log_debug('api', 'Requisição recebida', ['method' => method(), 'route' => $route, 'host' => request_host()]);
     if ($resource === 'health') ok(['status' => 'ok', 'time' => now_utc()]);
     if ($resource === 'platform') platform_routes($segments);
+    if ($resource === 'mcp') mcp_route(); // agente de WhatsApp: a loja vem do token, não do domínio
 
     // Daqui em diante tudo pertence a uma loja.
     $tenant = current_tenant(true);
@@ -97,6 +98,7 @@ try {
             if ($action === 'delivery') admin_delivery_route($segments);
             if ($action === 'mercadopago') admin_mercadopago_route();
             if ($action === 'mail') admin_mail_route();
+            if ($action === 'mcp') admin_mcp_route($segments);
             if ($action === 'dispatch') admin_dispatch_route($segments);
             if ($action === 'driver-panel') admin_driver_panel_route($segments);
             admin_route($segments); break;
@@ -227,7 +229,8 @@ function orders_route(?int $id, string $sub): never {
         if (!empty($_GET['status'])) { $where[] = 'o.status=?'; $params[] = safe_string($_GET['status'], 30); }
         $origin = (string)($_GET['source'] ?? '');
         if ($origin === 'manual') $where[] = "o.source='manual'";
-        elseif ($origin === 'online') $where[] = "(o.source IS NULL OR o.source<>'manual')";
+        elseif ($origin === 'whatsapp') $where[] = "o.source='whatsapp'";
+        elseif ($origin === 'online') $where[] = "(o.source IS NULL OR o.source NOT IN ('manual','whatsapp'))";
         $w = ' WHERE ' . implode(' AND ', $where);
         $count = db()->prepare('SELECT COUNT(*) FROM orders o' . $w); $count->execute($params);
         $stmt = db()->prepare('SELECT o.*,c.name customer_name,c.phone customer_phone FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id' . $w . ' ORDER BY o.id DESC LIMIT ' . $per . ' OFFSET ' . $offset);
@@ -480,4 +483,5 @@ function enqueue_webhook(string $event, array $payload): void {
         db()->prepare('INSERT INTO webhooks(tenant_id,direction,event,payload,status,retry_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
             ->execute([tid(), 'outbound', $event, json_encode($payload, JSON_UNESCAPED_UNICODE), 'pending', 0, now_utc(), now_utc()]);
     } catch (Throwable $e) { log_debug('webhook', 'Falha ao enfileirar webhook', ['error' => $e->getMessage()]); }
+    mcp_notify_event($event, $payload); // aviso ao cliente que pediu pelo WhatsApp
 }

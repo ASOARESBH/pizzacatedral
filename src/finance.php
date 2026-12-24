@@ -16,6 +16,7 @@ declare(strict_types=1);
  * produtividade e valor dos entregadores (entregas concluídas pela hora da entrega) e produtos vendidos.
  */
 
+const FINANCE_ORIGINS = ['online' => 'Loja online', 'whatsapp' => 'WhatsApp (agente)', 'manual' => 'Pedido manual (balcão/telefone)'];
 const FINANCE_METHODS = [
     'cash' => 'Dinheiro', 'card' => 'Cartão (maquininha)', 'pix' => 'Pix na entrega/balcão',
     'mp_pix' => 'Pix online (Mercado Pago)', 'mp_card' => 'Cartão online (Mercado Pago)', 'payment_link' => 'Link de pagamento',
@@ -110,8 +111,8 @@ function finance_report_data(array $p): array {
     foreach ($orders as $o) {
         $total = (float)$o['total']; $day = business_date_of((string)$o['created_at']);
         $paid = ($o['payment_status'] ?? '') === 'paid';
-        $manual = ($o['source'] ?? '') === 'manual';
-        $row = ['id' => (int)$o['id'], 'day' => $day, 'created_at' => $o['created_at'], 'customer' => (string)($o['customer_name'] ?? ''), 'origin' => $manual ? 'manual' : 'online',
+        $origin = in_array($o['source'] ?? '', ['manual', 'whatsapp'], true) ? $o['source'] : 'online';
+        $row = ['id' => (int)$o['id'], 'day' => $day, 'created_at' => $o['created_at'], 'customer' => (string)($o['customer_name'] ?? ''), 'origin' => $origin,
             'status' => $o['status'], 'payment_method' => (string)$o['payment_method'], 'payment_label' => finance_method_label($o['payment_method']), 'payment_status' => (string)$o['payment_status'],
             'subtotal' => money($o['subtotal']), 'discount' => money($o['discount']), 'delivery_fee' => money($o['delivery_fee']), 'total' => money($total), 'counts' => (bool)$o['is_revenue']];
         $sales[] = $row;
@@ -122,8 +123,7 @@ function finance_report_data(array $p): array {
         $m = (string)$o['payment_method'];
         $byMethod[$m] ??= ['method' => $m, 'label' => finance_method_label($m), 'orders' => 0, 'total' => 0.0, 'received' => 0.0, 'to_receive' => 0.0];
         $byMethod[$m]['orders']++; $byMethod[$m]['total'] += $total; if ($paid) $byMethod[$m]['received'] += $total; else $byMethod[$m]['to_receive'] += $total;
-        $origin = $manual ? 'manual' : 'online';
-        $byOrigin[$origin] ??= ['origin' => $origin, 'label' => $manual ? 'Pedido manual (balcão/telefone)' : 'Loja online', 'orders' => 0, 'total' => 0.0];
+        $byOrigin[$origin] ??= ['origin' => $origin, 'label' => FINANCE_ORIGINS[$origin], 'orders' => 0, 'total' => 0.0];
         $byOrigin[$origin]['orders']++; $byOrigin[$origin]['total'] += $total;
         if (isset($byDay[$day])) { $byDay[$day]['orders']++; $byDay[$day]['revenue'] += $total; }
         $k = $day . '|' . $m;
@@ -203,7 +203,7 @@ function finance_csv(array $data, string $section): never {
     $rows = [];
     if ($section === 'sales') {
         $rows[] = ['Pedido', 'Dia de operação', 'Data/hora', 'Cliente', 'Origem', 'Situação', 'Forma de pagamento', 'Pagamento', 'Produtos', 'Desconto', 'Taxa de entrega', 'Total', 'Entra nas vendas'];
-        foreach ($data['sales']['orders'] as $o) $rows[] = [$o['id'], $br($o['day']), $local($o['created_at']), $o['customer'], $o['origin'] === 'manual' ? 'Manual' : 'Online', $o['status'], $o['payment_label'], $payStatus[$o['payment_status']] ?? $o['payment_status'], $n($o['subtotal']), $n($o['discount']), $n($o['delivery_fee']), $n($o['total']), $o['counts'] ? 'Sim' : 'Não'];
+        foreach ($data['sales']['orders'] as $o) $rows[] = [$o['id'], $br($o['day']), $local($o['created_at']), $o['customer'], ['manual' => 'Manual', 'whatsapp' => 'WhatsApp'][$o['origin']] ?? 'Online', $o['status'], $o['payment_label'], $payStatus[$o['payment_status']] ?? $o['payment_status'], $n($o['subtotal']), $n($o['discount']), $n($o['delivery_fee']), $n($o['total']), $o['counts'] ? 'Sim' : 'Não'];
     } elseif ($section === 'expenses') {
         $rows[] = ['Data', 'Categoria', 'Descrição', 'Fornecedor', 'Forma de pagamento', 'Situação', 'Valor', 'Observações'];
         foreach ($data['expenses']['items'] as $x) $rows[] = [$br($x['expense_date']), $x['category'], $x['description'], $x['supplier'], $x['payment_label'], $x['status'] === 'pending' ? 'A pagar' : 'Pago', $n($x['amount']), $x['notes']];
@@ -228,7 +228,7 @@ function finance_csv(array $data, string $section): never {
         foreach ($c['by_day'] as $d) $rows[] = [$br($d['day']), $d['orders'], $n($d['gross']), $n($d['fee']), $n($d['net']), $n($d['counted']), $n($d['difference'])];
         $rows[] = ['Total', $c['summary']['orders'], $n($c['summary']['gross']), $n($c['summary']['fee']), $n($c['summary']['net']), $n($c['summary']['counted']), ''];
         $rows[] = []; $rows[] = ['Pedido', 'Data/hora', 'Cliente', 'Origem', 'Total'];
-        foreach ($c['orders'] as $o) $rows[] = [$o['id'], $local($o['created_at']), $o['customer'], $o['origin'] === 'manual' ? 'Manual' : 'Online', $n($o['total'])];
+        foreach ($c['orders'] as $o) $rows[] = [$o['id'], $local($o['created_at']), $o['customer'], ['manual' => 'Manual', 'whatsapp' => 'WhatsApp'][$o['origin']] ?? 'Online', $n($o['total'])];
     } elseif ($section === 'drivers') {
         $rows[] = ['Entregador', 'Entregas', 'Dias trabalhados', 'Entregas por dia', 'TMA médio (min)', 'Valor a pagar', 'Taxas cobradas dos clientes', 'Dinheiro recebido na entrega', 'Cartão na entrega', 'Pix na entrega'];
         foreach ($data['drivers']['rows'] as $d) $rows[] = [$d['name'], $d['deliveries'], $d['days_worked'], str_replace('.', ',', (string)$d['per_day']), $d['avg_tma_min'] === null ? '' : str_replace('.', ',', (string)$d['avg_tma_min']), $n($d['fees_to_pay']), $n($d['fees_charged']), $n($d['cash_collected']), $n($d['card_collected']), $n($d['pix_collected'])];

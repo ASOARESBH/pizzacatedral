@@ -2,6 +2,17 @@ Options -Indexes
 DirectoryIndex index.php index.html
 RewriteEngine On
 
+# Mantém o cabeçalho Authorization no PHP em CGI/FastCGI (token do agente de WhatsApp e chaves de API)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Servidor MCP (agente de WhatsApp): só HTTPS e sem cache
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+RewriteCond %{HTTP_HOST} !^(localhost|127\.)
+RewriteRule ^api/v1/mcp/?$ - [F,L]
+RewriteRule ^api/v1/mcp/?$ - [E=no-cache:1]
+
 # API REST versionada: /api/v1/products -> /api/v1/index.php?route=products
 RewriteRule ^api/v1/?$ api/v1/index.php [QSA,L]
 RewriteRule ^api/v1/(.*)$ api/v1/index.php?route=$1 [QSA,L]

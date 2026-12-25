@@ -86,15 +86,16 @@ function store_hours_status(array $settings, ?int $ts = null): array {
         [$start, $end] = $window($day, $r);
         if ($now >= $start && $now < $end) return $base + ['open_now' => true, 'can_order' => true, 'closes_at' => $end->format('H:i'), 'next_open' => null, 'message' => ''];
     }
-    $next = null;
+    $next = null; $nextAt = null;
     for ($offset = 0; $offset <= 7 && !$next; $offset++) {
         $day = $now->setTime(0, 0)->modify("+$offset day"); $r = $schedule[(int)$day->format('w')];
         if (!$r['open']) continue;
         [$start] = $window($day, $r);
+        if ($start > $now) $nextAt = $start->format(DATE_ATOM);
         if ($start > $now) $next = ($offset === 0 ? 'hoje' : ($offset === 1 ? 'amanhã' : ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][(int)$day->format('w')])) . ' às ' . store_hour_label($start->format('H:i'));
     }
     $message = 'Estamos fora do horário de atendimento.' . ($next ? " Retornaremos $next." : '') . " Horário da loja: $summary.";
-    return $base + ['open_now' => false, 'can_order' => $acceptOutside, 'closes_at' => null, 'next_open' => $next, 'message' => $message];
+    return $base + ['open_now' => false, 'can_order' => $acceptOutside, 'closes_at' => null, 'next_open' => $next, 'next_open_at' => $nextAt, 'message' => $message];
 }
 
 /** Campos opcionais do formulário de pedido: hidden (não aparece), optional ou required. Nome, WhatsApp e endereço são sempre obrigatórios. */
@@ -287,8 +288,10 @@ function admin_edit_order(int $id, array $data): never {
  * $manual = true quando a equipe lança o pedido no painel: vale com a loja fechada, sem pedido mínimo,
  * pagamento presencial (dinheiro, cartão ou Pix), telefone opcional na retirada e taxa de entrega informada à mão.
  * $edit = pedido existente: recalcula tudo com as mesmas regras e atualiza o pedido em vez de criar outro.
+ * $origin = canal do pedido do cliente: 'loja' (site) ou 'whatsapp' (agente via MCP, onde o e-mail é sempre opcional).
  */
-function store_checkout(array $data, bool $manual = false, ?array $edit = null): never {
+function store_checkout(array $data, bool $manual = false, ?array $edit = null, string $origin = 'loja'): never {
+    $whatsapp = !$manual && $origin === 'whatsapp';
     $settings = store_settings();
     $editMeta = $edit ? (json_decode((string)$edit['delivery_address'], true) ?: []) : [];
     $manualSource = $edit ? $edit['source'] === 'manual' : $manual; // origem do pedido (a edição não muda Online/Manual)
@@ -319,8 +322,8 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
     // No pedido manual todos os campos opcionais ficam disponíveis e nenhum é obrigatório.
     if ($manual) $fields = array_map(fn() => 'optional', $fields);
     if ($fields['email'] === 'hidden' && $payment !== 'mp_pix') $email = '';
-    if ($payment === 'mp_pix' && $email === '') fail('Informe seu e-mail para receber o Pix do Mercado Pago.', 422, ['field' => 'email']);
-    if ($fields['email'] === 'required' && $email === '') fail('Informe seu e-mail para acompanhar o pedido.', 422, ['field' => 'email']);
+    if ($payment === 'mp_pix' && $email === '' && !$whatsapp) fail('Informe seu e-mail para receber o Pix do Mercado Pago.', 422, ['field' => 'email']);
+    if ($fields['email'] === 'required' && $email === '' && !$whatsapp) fail('Informe seu e-mail para acompanhar o pedido.', 422, ['field' => 'email']);
     $customerNotes = $fields['notes'] === 'hidden' ? '' : safe_string($data['notes'] ?? '', 500);
     if ($fields['notes'] === 'required' && $customerNotes === '') fail('Preencha as observações do pedido.', 422, ['field' => 'notes']);
     if ($fields['coupon_code'] === 'hidden') $data['coupon_code'] = '';
@@ -329,7 +332,7 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
     $pdo = db();
     [$items, $subtotal] = store_build_items($pdo, (array)($data['items'] ?? []));
     $minimum = money($settings['order_minimum'] ?? 0);
-    if (!$manual && $minimum > 0 && $subtotal < $minimum) fail('Pedido abaixo do valor mínimo de ' . number_format($minimum, 2, ',', '.') . '.', 422);
+    if (!$manual && $minimum > 0 && $subtotal < $minimum) fail('Pedido abaixo do valor mínimo de ' . number_format($minimum, 2, ',', '.') . '.', 422, ['error_code' => 'BELOW_MINIMUM', 'minimum_order' => $minimum]);
 
     $address = []; $area = null; $deliveryFee = 0.0; $feePending = false;
     if ($fulfillment === 'delivery') {
@@ -349,13 +352,13 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
         }
         // Taxa oficial calculada no servidor (distância → área → a confirmar); valores do navegador são ignorados.
         $quote = delivery_quote($address, $phone, $subtotal, $settings);
-        if (in_array($quote['method'], ['fora_do_raio', 'recusado'], true) && $feeOverride === null) fail($quote['message'] . ($manual ? ' Para lançar mesmo assim, informe a taxa de entrega.' : ''), 422, ['field' => 'neighborhood']);
+        if (in_array($quote['method'], ['fora_do_raio', 'recusado'], true) && $feeOverride === null) fail($quote['message'] . ($manual ? ' Para lançar mesmo assim, informe a taxa de entrega.' : ''), 422, ['field' => 'neighborhood', 'error_code' => 'OUT_OF_AREA']);
         $area = $quote['area'];
         $deliveryFee = money($quote['fee']);
         $feePending = (bool)$quote['pending'];
         if ($feeOverride !== null) { $deliveryFee = $feeOverride; $feePending = false; }
         if ($online && $feePending) fail('Para pagar online precisamos calcular a taxa de entrega do seu endereço. Confira o CEP e o número ou escolha pagar na entrega.', 422, ['field' => 'payment_method']);
-        if (!$manual && $area && $subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422);
+        if (!$manual && $area && $subtotal < (float)$area['minimum_order']) fail('Pedido abaixo do mínimo para ' . $area['name'] . ' (' . number_format((float)$area['minimum_order'], 2, ',', '.') . ').', 422, ['error_code' => 'BELOW_MINIMUM', 'minimum_order' => money($area['minimum_order'])]);
         $address['entrega'] = array_filter(['metodo' => $quote['method'], 'km' => $quote['km'], 'km_total' => $quote['km_total'], 'ida_e_volta' => $quote['round_trip'],
             'valor_km' => $quote['price_per_km'], 'nivel' => $quote['level'], 'entregas_nivel' => $quote['level_count'] ?? null, 'rota' => $quote['route'] ?? null,
             'precisao' => $quote['precision'], 'lat' => $quote['lat'] ?? null, 'lng' => $quote['lng'] ?? null, 'taxa_manual' => $feeOverride !== null ? true : null], fn($v) => $v !== null);
@@ -382,6 +385,7 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
 
     $notes = [];
     if ($manualSource) $notes[] = 'PEDIDO MANUAL (' . MANUAL_CHANNELS[$channel] . ')';
+    if ($whatsapp || ($edit && $edit['source'] === 'whatsapp')) $notes[] = 'PEDIDO PELO WHATSAPP (agente)';
     if ($combos) $notes[] = $combos . 'x ' . ($settings['combo_label'] ?: 'Combo') . ' (-R$ ' . number_format($comboDiscount, 2, ',', '.') . ')';
     $notes[] = $fulfillment === 'pickup' ? 'RETIRADA NO LOCAL' : 'ENTREGA';
     if ($feePending) $notes[] = 'Taxa de entrega a confirmar (bairro não cadastrado)';
@@ -418,11 +422,11 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
             $s->execute([tid(), $customerId, $address['street'], $address['number']]);
             if (!$s->fetchColumn()) {
                 $pdo->prepare('INSERT INTO customer_addresses(tenant_id,customer_id,label,street,number,complement,neighborhood,city,state,cep,reference,is_default,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-                    ->execute([tid(), $customerId, $manual ? 'Pedido manual' : 'Loja virtual', $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
+                    ->execute([tid(), $customerId, $manual ? 'Pedido manual' : ($whatsapp ? 'WhatsApp' : 'Loja virtual'), $address['street'], $address['number'], $address['complement'], $address['neighborhood'], $address['city'], $address['state'], $address['cep'], $address['reference'], 1, now_utc()]);
             }
         }
         $snapshot = $address + ['fulfillment' => $fulfillment, 'fee_pending' => $feePending, 'change_for' => $changeFor, 'obs' => $customerNotes] + ($manual ? ['canal' => $channel, 'lancado_por' => (string)(current_user(false)['name'] ?? '')] : []);
-        $source = $manual ? 'manual' : 'loja';
+        $source = $manual ? 'manual' : ($whatsapp ? 'whatsapp' : 'loja');
         $payStatus = $online ? 'pending' : ($paidNow ? 'paid' : 'on_delivery');
         $pdo->prepare('INSERT INTO orders(tenant_id,external_order_id,idempotency_key,customer_id,status,subtotal,discount,delivery_fee,total,payment_method,payment_status,delivery_area_id,delivery_address,notes,source,utm,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
             ->execute([tid(), 'loja-' . $code, $idem ?: null, $customerId, 'received', $subtotal, $discount, $deliveryFee, $total, $payment, $payStatus, $area['id'] ?? null, json_encode($snapshot, JSON_UNESCAPED_UNICODE), implode(' | ', $notes), $source, json_encode(array_map(fn($v) => safe_string($v, 80), (array)($data['utm'] ?? [])), JSON_UNESCAPED_UNICODE), now_utc(), now_utc()]);
@@ -439,12 +443,12 @@ function store_checkout(array $data, bool $manual = false, ?array $edit = null):
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
 
-    audit('create', 'order', $orderId, [], ['total' => $total, 'source' => $source] + ($manual ? ['channel' => $channel] : []), $manual ? 'panel' : 'store');
+    audit('create', 'order', $orderId, [], ['total' => $total, 'source' => $source] + ($manual ? ['channel' => $channel] : []), $manual ? 'panel' : ($whatsapp ? 'mcp' : 'store'));
     enqueue_webhook('order.created', ['order_id' => $orderId, 'status' => 'received', 'source' => $source]);
     log_debug('store', $manual ? 'Pedido manual lançado no painel' : 'Pedido criado pela loja', ['order_id' => $orderId, 'items' => count($items)]);
     $pay = ['payment_method' => $payment, 'payment_label' => payment_label($payment), 'payment_status' => $payStatus];
     if ($payment === 'mp_pix') {
-        $r = mp_create_pix(mp_order_by_code($code), $settings, $email);
+        $r = mp_create_pix(mp_order_by_code($code), $settings, $email !== '' ? $email : mcp_pix_email($settings, $code));
         $pay = array_merge($pay, $r);
     } elseif ($payment === 'mp_card') {
         $pay += ['need_card' => true, 'public_key' => $payOptions['online']['public_key'], 'max_installments' => $payOptions['online']['max_installments']];
@@ -618,9 +622,9 @@ function admin_bulk_price(): never {
 
 function admin_settings(): never {
     require_permission('admin.manage');
-    if (method() === 'GET') { $all = store_settings(); ok(array_diff_key($all, array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])) + ['hours_status' => store_hours_status($all)]); }
+    if (method() === 'GET') { $all = store_settings(); ok(array_diff_key($all, array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS, ...MCP_SECRET_KEYS])) + ['hours_status' => store_hours_status($all)]); }
     if (method() !== 'PUT' && method() !== 'POST') fail('Método não suportado.', 405);
-    $d = array_diff_key(request_json(), array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS])); // segredos só pelas telas de integração
+    $d = array_diff_key(request_json(), array_flip([...MP_SECRET_KEYS, ...MAIL_SECRET_KEYS, ...MCP_SECRET_KEYS])); // segredos só pelas telas de integração
     $pdo = db(); $before = store_settings();
     $sel = $pdo->prepare('SELECT id FROM settings WHERE tenant_id=? AND setting_key=?');
     $upd = $pdo->prepare('UPDATE settings SET setting_value=?, updated_at=? WHERE tenant_id=? AND setting_key=?');

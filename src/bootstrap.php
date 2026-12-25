@@ -77,7 +77,25 @@ function revenue_order_condition(string $alias = ''): string {
         . " AND NOT (COALESCE({$a}payment_method,'') IN ('mp_pix','mp_card') AND COALESCE({$a}payment_status,'') IN ('pending',''))";
 }
 function request_id(): string { static $id = null; return $id ??= bin2hex(random_bytes(8)); }
+/** Resposta interceptada por capture_response(): leva o corpo que iria para o cliente HTTP. */
+final class ResponseCaptured extends RuntimeException {
+    public function __construct(public readonly mixed $payload, public readonly int $httpStatus) { parent::__construct('Resposta capturada'); }
+}
+/**
+ * Executa uma rota que termina em ok()/fail() e devolve o resultado em vez de encerrar a requisição.
+ * Permite que outro canal (servidor MCP) reuse as mesmas regras da loja.
+ * Retorna ['ok' => bool, 'status' => int, 'data' => array, 'message' => string, 'details' => array].
+ */
+function capture_response(callable $fn): array {
+    $GLOBALS['__capture'] = ($GLOBALS['__capture'] ?? 0) + 1;
+    try { $fn(); throw new LogicException('A rota terminou sem responder.'); }
+    catch (ResponseCaptured $r) {
+        $p = (array)$r->payload;
+        return ['ok' => !empty($p['success']), 'status' => $r->httpStatus, 'data' => (array)($p['data'] ?? []), 'message' => (string)($p['error']['message'] ?? ''), 'details' => (array)($p['error']['details'] ?? [])];
+    } finally { $GLOBALS['__capture']--; }
+}
 function json_response(mixed $data, int $status = 200): never {
+    if (!empty($GLOBALS['__capture'])) throw new ResponseCaptured($data, $status);
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('X-Request-Id: ' . request_id());
@@ -113,6 +131,7 @@ function redact(mixed $value): mixed {
 }
 function start_session(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
+    if (!empty($GLOBALS['__stateless'])) { $_SESSION = []; return; } // canal por token (MCP): nunca usa a sessão do painel
     session_name('PIZZA_ERP_SESSION');
     session_set_cookie_params(['httponly' => true, 'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'), 'samesite' => 'Lax', 'path' => '/']);
     session_start();
@@ -162,7 +181,8 @@ function has_permission(string $permission): bool {
 }
 function require_permission(string $permission): void { current_user(true); if (!has_permission($permission)) fail('Permissão insuficiente.', 403, ['permission' => $permission]); }
 function bearer_token(): string {
-    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    // No cPanel (CGI/FastCGI) o Apache pode entregar o cabeçalho com o prefixo REDIRECT_.
+    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     return preg_match('/Bearer\s+(.+)/i', $header, $m) ? trim($m[1]) : '';
 }
 function verify_site_access(): void { $provided=(string)($_SERVER['HTTP_X_SITE_TOKEN']??''); $expected=(string)(current_tenant()['site_token_hash']??''); if($expected===''||$provided===''||!hash_equals($expected,hash('sha256',$provided))) fail('Token público do site inválido.',401); rate_limit('site-write:'.client_ip(),(int)env_value('API_RATE_LIMIT','120')); }
@@ -197,3 +217,11 @@ require_once __DIR__ . '/mercadopago.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/drivers.php';
 require_once __DIR__ . '/finance.php';
+require_once __DIR__ . '/webhooks.php';
+require_once __DIR__ . '/mcp/errors.php';
+require_once __DIR__ . '/mcp/auth.php';
+require_once __DIR__ . '/mcp/instructions.php';
+require_once __DIR__ . '/mcp/tools.php';
+require_once __DIR__ . '/mcp/notify.php';
+require_once __DIR__ . '/mcp/server.php';
+require_once __DIR__ . '/mcp/admin.php';

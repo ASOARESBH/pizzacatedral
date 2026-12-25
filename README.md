@@ -53,6 +53,7 @@ A loja não tem link para os painéis, e `/painel` e `/plataforma` não são ind
 | **Entregadores** | Cadastro (nome, CPF, celular, e-mail), habilitar/desabilitar, quem está online, forçar saída, resumo do dia (entregas, taxas, TMA), **turno** (dias, início, fim, antecedência) e **taxa do entregador** (taxa do pedido ou valor fixo) |
 | **Expedição** | Distribuição **manual** (vincular e liberar) ou **fila automática** (rodízio pela ordem de cadastro entre os online, preferindo quem está livre), liberação automática quando o pedido fica pronto, pedidos em rota com tempo correndo e entregues hoje com TMA |
 | **Integrações → E-mail** | Remetente e chave opcional do **Brevo** (sem ela usa o `mail()` da hospedagem) e envio de teste |
+| **Integrações → Agente de WhatsApp** | Servidor MCP para o agente do Minasbyte criar pedidos: conexões e tokens, permissões, regras de cancelamento, avisos automáticos e últimas chamadas ([guia](docs/integracao-minasbyte.md)) |
 | Categorias, Cupons, Clientes, Estoque, Relatórios, Auditoria | Módulos do ERP já existentes |
 
 ## Estrutura
@@ -120,6 +121,8 @@ MAIL_FAKE=1 MP_FAKE=1 GEO_FIXTURES=tests/fixtures/geo.json php -S 127.0.0.1:8080
 `tests/dashboard.sh` cobre a Visão geral: o dia de operação no fuso da loja (vira às 04h, as datas do banco ficam em UTC), faturamento sem cancelados e sem Pix/cartão online não pago, entregues pela hora da entrega, ticket médio e o relatório de vendas por dia com a mesma regra.
 
 `tests/finance.sh` cobre o Financeiro e os Relatórios: período diário, semanal (seg a dom), mensal e personalizado no dia de operação da loja, vendas pela mesma regra da Visão geral, despesas (lançar, editar, excluir), conciliação por forma de pagamento, maquininha com taxa estimada, despesas com entrega, produtividade e valor dos entregadores e a exportação CSV (Excel, `;` e vírgula decimal). O PDF sai pelo botão Imprimir / PDF do painel.
+
+`tests/mcp.sh` cobre o agente de WhatsApp: protocolo, token, reconhecimento do cliente, cotação, pedido, Pix, cancelamento, avisos, limites e isolamento entre lojas. Rode em um banco recém-criado, com o servidor em `MP_FAKE=1`.
 
 `tests/store_hours.sh` cobre o horário de funcionamento por dia da semana: texto na loja, recusa ao finalizar fora do horário com o aviso de quando a loja retorna, a opção "aceitar pedidos fora do horário", horário que passa da meia-noite e o pedido manual liberado.
 

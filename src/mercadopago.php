@@ -84,6 +84,11 @@ function mp_fake(string $method, string $path, ?array $body): array {
     if ($method === 'GET' && preg_match('#^/v1/payments/(\d+)$#', $path, $m)) {
         return isset($db[$m[1]]) ? ['status' => 200, 'data' => $db[$m[1]], 'error' => ''] : ['status' => 404, 'data' => ['message' => 'not found'], 'error' => ''];
     }
+    if ($method === 'PUT' && preg_match('#^/v1/payments/(\d+)$#', $path, $m) && isset($db[$m[1]]) && ($body['status'] ?? '') === 'cancelled') {
+        if ($db[$m[1]]['status'] !== 'pending') return ['status' => 400, 'data' => ['message' => 'invalid status'], 'error' => ''];
+        $db[$m[1]]['status'] = 'cancelled'; file_put_contents($file, json_encode($db));
+        return ['status' => 200, 'data' => $db[$m[1]], 'error' => ''];
+    }
     return ['status' => 400, 'data' => ['message' => 'fake: rota não simulada'], 'error' => ''];
 }
 
@@ -126,7 +131,10 @@ function mp_apply_payment(array $order, array $p): array {
         $pdo->prepare('UPDATE orders SET payment_status=?, updated_at=? WHERE id=? AND tenant_id=?')->execute([$status, $now, $order['id'], tid()]);
         if ($status !== $order['payment_status']) {
             audit('payment_' . $status, 'order', (int)$order['id'], ['payment_status' => $order['payment_status']], ['payment_status' => $status, 'mp_id' => $p['id']], 'mercadopago');
-            if ($status === 'paid') enqueue_webhook('order.paid', ['order_id' => (int)$order['id'], 'amount' => (float)$order['total']]);
+            if ($status === 'paid') {
+                enqueue_webhook('order.paid', ['order_id' => (int)$order['id'], 'amount' => (float)$order['total']]);
+                enqueue_webhook('payment.approved', ['order_id' => (int)$order['id'], 'amount' => (float)$order['total'], 'method' => $order['payment_method']]);
+            }
         }
     }
     return ['payment_status' => $status, 'mp_status' => $p['status'] ?? null, 'status_detail' => $p['status_detail'] ?? null, 'id' => $p['id']];
@@ -151,6 +159,18 @@ function mp_create_pix(array $order, array $s, string $email): array {
     $td = $r['data']['point_of_interaction']['transaction_data'] ?? [];
     db()->prepare('UPDATE orders SET payment_method=?, updated_at=? WHERE id=? AND tenant_id=?')->execute(['mp_pix', now_utc(), $order['id'], tid()]);
     return ['pix' => ['qr_code' => $td['qr_code'] ?? '', 'qr_code_base64' => $td['qr_code_base64'] ?? '', 'ticket_url' => $td['ticket_url'] ?? ''], 'expires_at' => $r['data']['date_of_expiration'] ?? null] + $applied;
+}
+
+/** Cancela no Mercado Pago os Pix ainda não pagos do pedido, para o cliente não pagar um pedido cancelado. */
+function mp_cancel_pending(array $order, array $s): void {
+    if (!mp_token($s)) return;
+    $q = db()->prepare("SELECT transaction_id FROM payments WHERE tenant_id=? AND order_id=? AND provider='mercadopago' AND status='pending'");
+    $q->execute([tid(), $order['id']]);
+    foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        $r = mp_request('PUT', '/v1/payments/' . (int)$id, ['status' => 'cancelled'], mp_token($s));
+        if ($r['status'] === 200) db()->prepare("UPDATE payments SET status='cancelled', updated_at=? WHERE tenant_id=? AND transaction_id=?")->execute([now_utc(), tid(), $id]);
+        else log_debug('mercadopago', 'Pix pendente não foi cancelado', ['order_id' => $order['id'], 'status' => $r['status']]);
+    }
 }
 
 function mp_create_card(array $order, array $s, array $f): array {
@@ -215,6 +235,14 @@ function mp_payment_view(array $order): array {
 
 /* ---------- Rotas públicas (loja) ---------- */
 
+/** Troca a forma de pagamento de um pedido ainda não pago para dinheiro, cartão ou Pix na entrega. */
+function order_pay_on_delivery(array $order, string $method, string $origin): void {
+    db()->prepare('UPDATE orders SET payment_method=?, payment_status=?, updated_at=? WHERE id=? AND tenant_id=?')->execute([$method, 'on_delivery', now_utc(), $order['id'], tid()]);
+    db()->prepare("UPDATE payments SET status='cancelled', updated_at=? WHERE tenant_id=? AND order_id=? AND status IN ('pending','failed')")->execute([now_utc(), tid(), $order['id']]);
+    db()->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $order['id'], $method, 'on_delivery', money($order['total']), now_utc(), now_utc()]);
+    audit('payment_method_change', 'order', (int)$order['id'], ['payment_method' => $order['payment_method']], ['payment_method' => $method], $origin);
+}
+
 /** GET store/payment/{code}: status (atualiza com o Mercado Pago) · POST store/payment/{code}: pagar ou trocar a forma. */
 function store_payment_route(string $code): never {
     $s = store_settings();
@@ -243,11 +271,7 @@ function store_payment_route(string $code): never {
         if (!empty($r['error'])) fail($r['error'], 502);
         ok($r + ['payment_method' => 'mp_card']);
     }
-    // Pagar na entrega
-    db()->prepare('UPDATE orders SET payment_method=?, payment_status=?, updated_at=? WHERE id=? AND tenant_id=?')->execute([$method, 'on_delivery', now_utc(), $order['id'], tid()]);
-    db()->prepare("UPDATE payments SET status='cancelled', updated_at=? WHERE tenant_id=? AND order_id=? AND status IN ('pending','failed')")->execute([now_utc(), tid(), $order['id']]);
-    db()->prepare('INSERT INTO payments(tenant_id,order_id,method,status,amount,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')->execute([tid(), $order['id'], $method, 'on_delivery', money($order['total']), now_utc(), now_utc()]);
-    audit('payment_method_change', 'order', (int)$order['id'], ['payment_method' => $order['payment_method']], ['payment_method' => $method], 'store');
+    order_pay_on_delivery($order, $method, 'store');
     ok(['payment_method' => $method, 'payment_label' => payment_label($method), 'payment_status' => 'on_delivery']);
 }
 
